@@ -1,0 +1,109 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Next ${applicationName} bus" : {
+      "localizations" : {
+        "de" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Nächster ${applicationName} Bus",
+              "Wann kommt mein nächster ${applicationName} Bus"
+            ]
+          }
+        },
+        "en" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Next ${applicationName} bus",
+              "When is my next ${applicationName} bus"
+            ]
+          }
+        },
+        "es" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Próximo autobús de ${applicationName}",
+              "Cuándo pasa mi próximo autobús de ${applicationName}"
+            ]
+          }
+        },
+        "fr" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Prochain bus ${applicationName}",
+              "Quand passe mon prochain bus ${applicationName}"
+            ]
+          }
+        },
+        "ga" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "An chéad bhus eile ${applicationName}",
+              "Cathain a thiocfaidh mo chéad bhus eile ${applicationName}"
+            ]
+          }
+        },
+        "it" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Prossimo autobus ${applicationName}",
+              "Quando passa il mio prossimo autobus ${applicationName}"
+            ]
+          }
+        },
+        "nl" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Volgende ${applicationName} bus",
+              "Wanneer komt mijn volgende ${applicationName} bus"
+            ]
+          }
+        },
+        "pl" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Najbliższy autobus ${applicationName}",
+              "Kiedy mam najbliższy autobus ${applicationName}"
+            ]
+          }
+        },
+        "pt-PT" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Próximo autocarro ${applicationName}",
+              "Quando passa o meu próximo autocarro ${applicationName}"
+            ]
+          }
+        },
+        "ro" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Următorul autobuz ${applicationName}",
+              "Când vine următorul meu autobuz ${applicationName}"
+            ]
+          }
+        },
+        "uk" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Наступний автобус ${applicationName}",
+              "Коли мій наступний автобус ${applicationName}"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

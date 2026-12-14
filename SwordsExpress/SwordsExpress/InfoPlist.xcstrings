@@ -1,0 +1,101 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "CFBundleDisplayName" : {
+      "comment" : "Bundle display name",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Swords Express"
+          }
+        }
+      }
+    },
+    "CFBundleName" : {
+      "comment" : "Bundle name",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "SwordsExpress"
+          }
+        }
+      }
+    },
+    "NSLocationWhenInUseUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Standort wird verwendet, um deine Position auf der Karte und den Fußweg zu Bushaltestellen anzuzeigen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "We use your location to show your position on the map and how far it is to walk to bus stops."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usamos tu ubicación para mostrar tu posición en el mapa y la distancia a pie hasta las paradas de autobús."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre position sert à vous situer sur la carte et à indiquer la distance à pied jusqu’aux arrêts de bus."
+          }
+        },
+        "ga" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Úsáidimid do shuíomh chun d’ionad a thaispeáint ar an léarscáil, agus an fad siúil chuig stadanna bus."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usiamo la tua posizione per mostrarti sulla mappa e indicare la distanza a piedi dalle fermate dell’autobus."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "We gebruiken je locatie om je positie op de kaart en de loopafstand naar bushaltes te tonen."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Używamy Twojej lokalizacji, aby pokazać Twoją pozycję na mapie i odległość pieszo do przystanków autobusowych."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utilizamos a sua localização para mostrar a sua posição no mapa e a distância a pé até às paragens de autocarro."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Folosim locația ta pentru a-ți afișa poziția pe hartă și distanța pe jos până la stațiile de autobuz."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваша геопозиція потрібна, щоб показувати ваше місце на карті та відстань пішки до автобусних зупинок."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}
