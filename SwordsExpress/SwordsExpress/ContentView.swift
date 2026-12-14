@@ -21,14 +21,6 @@ extension Color {
     static let stopPink: Color = .pink
 }
 
-// Preference key for capturing control panel width.
-private struct ControlPanelWidthKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
-    }
-}
-
 // Lightweight Map content placeholders (can be replaced with richer rendering later).
 @available(iOS 17.0, *)
 private struct RoutePolylineView: MapContent {
@@ -997,8 +989,7 @@ struct LiveView: View {
     @State private var showNoBusesBanner: Bool = false
     @State private var showLowPowerBanner: Bool = false
     @State private var suppressedLowPowerBanner: Bool = false
-    @State private var controlPanelWidth: CGFloat = 0
-    @State private var availableWidth: CGFloat = 0
+    @State private var mapLayout = LiveMapLayout(size: .zero, safeArea: EdgeInsets())
     @State private var suppressedNoBusesBanner: Bool = false // prevents re-show within same hidden-bus period after manual dismiss
 
     @State private var buses: [Bus] = []
@@ -1094,7 +1085,7 @@ struct LiveView: View {
     private func centerMap(on coordinate: CLLocationCoordinate2D) {
         // Default centering with a standard span (used when not already following or for initial focus)
         let span = MKCoordinateSpan(latitudeDelta: 0.06, longitudeDelta: 0.06)
-        let region = MKCoordinateRegion(center: coordinate, span: span)
+        let region = mapLayout.region(focusing: coordinate, span: span)
         withAnimation(.easeInOut(duration: 0.35)) { cameraPosition = .region(region) }
         lastRegion = region
     }
@@ -1108,7 +1099,7 @@ struct LiveView: View {
         // Keep the current zoom level (span) exactly as-is; never enlarge automatically while following.
         // Use lastRegion span if available, otherwise fallback to a sensible default.
         let currentSpan = lastRegion?.span ?? MKCoordinateSpan(latitudeDelta: 0.06, longitudeDelta: 0.06)
-        let region = MKCoordinateRegion(center: coordinate, span: currentSpan)
+        let region = mapLayout.region(focusing: coordinate, span: currentSpan)
         withAnimation(.easeInOut(duration: 0.35)) { cameraPosition = .region(region) }
         lastRegion = region
     }
@@ -1341,6 +1332,15 @@ struct LiveView: View {
         )
     }
 
+    /// Shows a popup at its natural height, or scrolls it when there isn't room for all of it.
+    private func fittingPopup(@ViewBuilder content: () -> some View) -> some View {
+        ViewThatFits(in: .vertical) {
+            content()
+            ScrollView { content() }
+        }
+        .transition(.move(edge: .top).combined(with: .opacity))
+    }
+
     private func showLowPowerBannerIfNeeded() {
         guard isLowPowerModeEnabled, !allowLowPowerOverride, !suppressedLowPowerBanner else { return }
         showLowPowerBanner = true
@@ -1351,8 +1351,8 @@ struct LiveView: View {
 
     var body: some View {
         GeometryReader { outerGeo in
-            let maxWidth = outerGeo.size.width
-            ZStack(alignment: .top) {
+            let layout = LiveMapLayout(proxy: outerGeo)
+            ZStack(alignment: .topLeading) {
             mapView
 
 
@@ -1388,8 +1388,6 @@ struct LiveView: View {
                     .overlay(
                         Capsule().stroke(Color.primary.opacity(0.1), lineWidth: 0.5)
                     )
-                    .padding(.top, 8)
-                    .frame(width: controlPanelWidth == 0 ? nil : min(controlPanelWidth, availableWidth > 0 ? availableWidth - 32 : controlPanelWidth))
                     .transition(.move(edge: .top).combined(with: .opacity))
                 }
                 if showNoBusesBanner {
@@ -1417,8 +1415,6 @@ struct LiveView: View {
                     .overlay(
                         Capsule().stroke(Color.primary.opacity(0.1), lineWidth: 0.5)
                     )
-                    .padding(.top, 8)
-                    .frame(width: controlPanelWidth == 0 ? nil : min(controlPanelWidth, availableWidth > 0 ? availableWidth - 32 : controlPanelWidth))
                     .transition(.move(edge: .top).combined(with: .opacity))
                 }
                 HStack(spacing: 8) {
@@ -1429,80 +1425,87 @@ struct LiveView: View {
                     }
                     .pickerStyle(.segmented)
                     // Route Picker
-                    Picker("Route", selection: $selectedRoute) {
-                        Text("Routes").tag(Route?.none)
-                        ForEach(filteredRoutesForDirection) { route in
-                            Text(route.name).tag(Route?.some(route))
+                    Menu {
+                        Picker("Route", selection: $selectedRoute) {
+                            Text("Routes").tag(Route?.none)
+                            ForEach(filteredRoutesForDirection) { route in
+                                Text(route.name).tag(Route?.some(route))
+                            }
                         }
+                    } label: {
+                        // Explicit label: the menu picker style wraps its own label when space is tight
+                        HStack(spacing: 4) {
+                            Text(selectedRoute?.name ?? "Routes")
+                            Image(systemName: "chevron.up.chevron.down")
+                                .imageScale(.small)
+                        }
+                        .lineLimit(1)
+                        .fixedSize()
                     }
-                    .pickerStyle(.menu)
+                    .accessibilityLabel("Route")
+                    .accessibilityValue(selectedRoute?.name ?? "All routes")
                     .frame(minWidth: routePickerWidth)
                 }
                 .padding(10)
                 .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
-                // Allow it to grow but cap to available width minus margins, and ensure a comfortable minimum width
-                .frame(minWidth: 320, maxWidth: max(320, min(availableWidth - 32, 560)), alignment: .leading)
-                .padding(.horizontal)
-                .background(
-                    GeometryReader { proxy in
-                        Color.clear.preference(key: ControlPanelWidthKey.self, value: proxy.size.width)
+
+                if let selected = selectedBus {
+                    fittingPopup {
+                        BusPopupView(
+                            bus: selected,
+                            onClose: {
+                                withAnimation { isFollowingSelectedBus = false; selectedBus = nil }
+                            }
+                        )
                     }
-                )
+                }
+
+                if let stop = selectedBusStop {
+                    fittingPopup {
+                        StopPopupView(
+                            stop: stop,
+                            isFavourite: favourites.isFavourite(stop),
+                            isLoading: isLoadingNextBusTimes,
+                            times: nextBusTimes,
+                            onToggleFavourite: { favourites.toggle(stop) },
+                            onClose: { withAnimation { selectedBusStop = nil }; walkingRouteCoordinates = [] },
+                            onOpenTimetable: {
+                                let target = stop
+                                withAnimation { selectedBusStop = nil }
+                                walkingRouteCoordinates = []
+                                onOpenTimetable(target)
+                            },
+                            onRequestDirections: {
+                                requestDirections(to: stop)
+                            }
+                        )
+                    }
+                }
 
                 Spacer(minLength: 0)
             }
+            .frame(width: layout.panelWidth)
             .padding(.top, 8)
-
-            // Removed full-screen dismiss overlays for bus and bus stop popups
-
-            // Bus popup (modernized)
-            if let selected = selectedBus {
-                BusPopupView(
-                    bus: selected,
-                    onClose: {
-                        withAnimation { isFollowingSelectedBus = false; selectedBus = nil }
-                    }
-                )
-                .padding(.horizontal)
-                .padding(.top, 72)
-                .transition(.move(edge: .top).combined(with: .opacity))
-                .zIndex(2)
+            .padding(.horizontal)
+            .frame(
+                width: layout.panelArea.width,
+                height: layout.panelArea.height,
+                alignment: layout.isSideBySide ? .topLeading : .top
+            )
             }
-
-            // Bus stop popup (modernized)
-            if let stop = selectedBusStop {
-                StopPopupView(
-                    stop: stop,
-                    isFavourite: favourites.isFavourite(stop),
-                    isLoading: isLoadingNextBusTimes,
-                    times: nextBusTimes,
-                    onToggleFavourite: { favourites.toggle(stop) },
-                    onClose: { withAnimation { selectedBusStop = nil }; walkingRouteCoordinates = [] },
-                    onOpenTimetable: {
-                        let target = stop
-                        withAnimation { selectedBusStop = nil }
-                        walkingRouteCoordinates = []
-                        onOpenTimetable(target)
-                    },
-                    onRequestDirections: {
-                        requestDirections(to: stop)
-                    }
-                )
-                .padding(.horizontal)
-                .padding(.top, 72)
-                .transition(.move(edge: .top).combined(with: .opacity))
-                .zIndex(2)
+            .onChange(of: layout, initial: true) { _, newLayout in
+                mapLayout = newLayout
+                // Keep the selection in view when the device folds, unfolds or rotates
+                if let stop = selectedBusStop {
+                    centerMap(on: stop.coordinate)
+                } else if isFollowingSelectedBus, let bus = selectedBus {
+                    panMapPreservingZoom(to: bus.coordinate)
+                }
             }
-            }
-            .onAppear { availableWidth = maxWidth }
             .onAppear {
                 if displayStops.isEmpty { displayStops = stopsForSelectedDirection }
                 isLowPowerModeEnabled = ProcessInfo.processInfo.isLowPowerModeEnabled
                 showLowPowerBannerIfNeeded()
-            }
-            .onChange(of: maxWidth) { _, newVal in availableWidth = newVal }
-            .onPreferenceChange(ControlPanelWidthKey.self) { newWidth in
-                if newWidth > 0 { controlPanelWidth = newWidth }
             }
         }
         .onChange(of: selectedRoute) { oldValue, newValue in
