@@ -110,6 +110,7 @@ struct ContentView: View {
     @StateObject private var favourites = FavouritesStore()
     @StateObject private var locationPermission = LocationPermissionManager()
     @AppStorage("showFavouritesTab") private var showFavouritesTab: Bool = true
+    @AppStorage("hasSeenWelcome") private var hasSeenWelcome: Bool = false
     @State private var liveNavPath: [BusStop] = []
     @EnvironmentObject private var router: AppRouter
     @State private var selectedTab: Int = 0 // 0=Live,1=Timetable,2=Favourites (if present),3=Information
@@ -160,6 +161,15 @@ struct ContentView: View {
         .tint(Color.brandPrimary)
         .environmentObject(favourites)
         .environmentObject(locationPermission)
+        .sheet(isPresented: Binding(get: { !hasSeenWelcome }, set: { hasSeenWelcome = !$0 })) {
+            WelcomeView {
+                hasSeenWelcome = true
+                // Asked here, where the page has just explained what the location is for
+                if locationPermission.authorizationStatus == .notDetermined {
+                    locationPermission.requestWhenInUseAuthorization()
+                }
+            }
+        }
         .onChange(of: router.destination, initial: true) { _, destination in
             switch destination {
             case .favourites:
