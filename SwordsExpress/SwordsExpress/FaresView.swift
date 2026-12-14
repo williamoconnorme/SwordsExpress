@@ -40,8 +40,33 @@ struct FaresPayload: Codable {
 
 // MARK: - View
 struct FaresView: View {
-    enum FareType: String, CaseIterable, Identifiable { case Cash, Leap, Taxsaver; var id: String { rawValue } }
-    enum Passenger: String, CaseIterable, Identifiable { case Adult, Student, Child; var id: String { rawValue } }
+    enum FareType: String, CaseIterable, Identifiable {
+        case Cash, Leap, Taxsaver
+        var id: String { rawValue }
+        var title: LocalizedStringKey {
+            switch self {
+            case .Cash: "Cash"
+            case .Leap: "Leap"
+            case .Taxsaver: "Taxsaver"
+            }
+        }
+    }
+    enum Passenger: String, CaseIterable, Identifiable {
+        case Adult, Student, Child
+        var id: String { rawValue }
+        var title: LocalizedStringKey {
+            switch self {
+            case .Adult: "Adult"
+            case .Student: "Student"
+            case .Child: "Child"
+            }
+        }
+    }
+
+    /// Translates text from fares.json, which is in English, using the Fares string catalog.
+    static func localized(_ text: String) -> String {
+        Bundle.main.localizedString(forKey: text, value: text, table: "Fares")
+    }
 
     @State private var payload: FaresPayload?
     @State private var loadError: String?
@@ -62,6 +87,12 @@ struct FaresView: View {
             .navigationTitle("Fares")
         }
         .task(load)
+        .onChange(of: selectedFareType) { _, type in
+            // Not every fare type has fares for every passenger
+            guard let payload else { return }
+            let passengers = availablePassengers(for: type, in: payload)
+            if !passengers.contains(selectedPassenger) { selectedPassenger = passengers.first ?? .Adult }
+        }
     }
 
     // MARK: - Content
@@ -69,17 +100,17 @@ struct FaresView: View {
     private func content(for payload: FaresPayload) -> some View {
         VStack(spacing: 12) {
             // Pickers
-            HStack(spacing: 12) {
+            VStack(spacing: 8) {
                 Picker("Fare Type", selection: $selectedFareType) {
                     ForEach(availableFareTypes(in: payload), id: \.self) { type in
-                        Text(type.rawValue).tag(type)
+                        Text(type.title).tag(type)
                     }
                 }
                 .pickerStyle(.segmented)
 
                 Picker("Passenger", selection: $selectedPassenger) {
                     ForEach(availablePassengers(for: selectedFareType, in: payload), id: \.self) { p in
-                        Text(p.rawValue).tag(p)
+                        Text(p.title).tag(p)
                     }
                 }
                 .pickerStyle(.segmented)
@@ -95,16 +126,16 @@ struct FaresView: View {
                     }
                 } else {
                     ForEach(groups) { group in
-                        Section(header: Text(group.name)) {
+                        Section(header: Text(Self.localized(group.name))) {
                             ForEach(group.fares) { fare in
                                 VStack(alignment: .leading, spacing: 4) {
                                     HStack {
-                                        Text(fare.label)
+                                        Text(Self.localized(fare.label))
                                         Spacer()
                                         Text(formattedPrice(fare.price, currency: payload.metadata.currency)).bold()
                                     }
                                     if let desc = fare.description, !desc.isEmpty {
-                                        Text(desc).font(.subheadline).foregroundStyle(.secondary)
+                                        Text(Self.localized(desc)).font(.subheadline).foregroundStyle(.secondary)
                                     }
                                 }
                                 .padding(.vertical, 2)
@@ -116,7 +147,7 @@ struct FaresView: View {
                 // Passenger info
                 if let info = passengerInfo(in: payload), !info.isEmpty {
                     Section("Information") {
-                        Text(info)
+                        Text(Self.localized(info))
                     }
                 }
 
@@ -125,14 +156,14 @@ struct FaresView: View {
                     Section("Notes") {
                         ForEach(payload.metadata.notes) { note in
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(note.title).font(.subheadline).bold()
-                                Text(note.body).font(.footnote).foregroundStyle(.secondary)
+                                Text(Self.localized(note.title)).font(.subheadline).bold()
+                                Text(Self.localized(note.body)).font(.footnote).foregroundStyle(.secondary)
                             }
                             .padding(.vertical, 2)
                         }
                         HStack {
                             Image(systemName: "calendar").foregroundStyle(.secondary)
-                            Text("Last updated: \(payload.metadata.lastUpdated)")
+                            Text("Last updated: \(formattedDate(payload.metadata.lastUpdated))")
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                         }
@@ -189,6 +220,14 @@ struct FaresView: View {
         return category?.information
     }
 
+    /// Formats a yyyy-MM-dd date for the user's locale.
+    private func formattedDate(_ text: String) -> String {
+        guard let date = try? Date(text, strategy: .iso8601.year().month().day()) else { return text }
+        var style = Date.FormatStyle(date: .long, time: .omitted)
+        style.timeZone = .gmt
+        return date.formatted(style)
+    }
+
     private func formattedPrice(_ price: Double, currency: String) -> String {
         let formatter = NumberFormatter()
         formatter.numberStyle = .currency
@@ -199,7 +238,7 @@ struct FaresView: View {
 
     private func load() async {
         guard let url = Bundle.main.url(forResource: "fares", withExtension: "json") else {
-            loadError = "fares.json not found."
+            loadError = String(localized: "Fares couldn't be loaded.")
             return
         }
         do {
@@ -217,7 +256,7 @@ struct FaresView: View {
                 }
             }
         } catch {
-            loadError = "Failed to load fares.json: \(error.localizedDescription)"
+            loadError = String(localized: "Fares couldn't be loaded.")
         }
     }
 }

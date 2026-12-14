@@ -1,15 +1,36 @@
 {
   "ordering": {
-    "fareTypes": ["Cash", "Leap", "Taxsaver"],
-    "passengers": ["Adult", "Student", "Child"]
+    "fareTypes": [
+      "Cash",
+      "Leap",
+      "Taxsaver"
+    ],
+    "passengers": [
+      "Adult",
+      "Student",
+      "Child"
+    ]
   },
   "metadata": {
-    "lastUpdated": "2025-09-01",
+    "lastUpdated": "2026-12-14",
     "currency": "EUR",
     "notes": [
-      { "title": "Exact Fare", "body": "Exact fare only. Drivers do not carry change." },
-      { "title": "Peak & Off-Peak", "body": "Off-peak: 08:45–15:59 & 19:00 onwards. Services starting off-peak charge off-peak for all stops. Services starting peak charge peak for all stops." },
-      { "title": "Night Link", "body": "Late night departures (after 00:30) use Night Link fares." }
+      {
+        "title": "Exact Fare",
+        "body": "Exact fare only. Drivers do not carry change."
+      },
+      {
+        "title": "Peak & Off-Peak",
+        "body": "Off-peak: 08:45–15:59 & 19:00 onwards. Services starting off-peak charge off-peak for all stops. Services starting peak charge peak for all stops."
+      },
+      {
+        "title": "Night Link",
+        "body": "Night Link fares apply to the 23:30 and 23:45 services from the city Monday to Friday, and the 00:30 service on Saturday. Social welfare passes, ten journey tickets and Taxsaver tickets are not valid on Night Link services."
+      },
+      {
+        "title": "Ten Journey Tickets",
+        "body": "Buy from the driver using Leap Card credit, or online at leapcard.ie. Online purchases can take up to 36 hours to activate. Unused tickets are non-refundable."
+      }
     ]
   },
   "fareTypes": {
@@ -19,38 +40,111 @@
           {
             "name": "Singles",
             "fares": [
-              { "code": "night_link", "label": "Night Link", "price": 7.0, "description": "Late night service fare." },
-              { "code": "single_off_peak", "label": "Single Off-Peak", "price": 4.2, "description": "Valid on any off-peak service." },
-              { "code": "single_peak", "label": "Single Peak", "price": 4.9, "description": "Valid on services departing during peak times." }
+              {
+                "code": "single_peak",
+                "label": "Single Peak",
+                "price": 4.9,
+                "description": "Services that start at a peak time."
+              },
+              {
+                "code": "single_off_peak",
+                "label": "Single Off-Peak",
+                "price": 4.2,
+                "description": "Services that start from 08:45 to 15:59, or from 19:00."
+              },
+              {
+                "code": "within_swords",
+                "label": "Within Swords",
+                "price": 2.0
+              },
+              {
+                "code": "weekend",
+                "label": "Weekend",
+                "price": 4.8
+              },
+              {
+                "code": "night_link",
+                "label": "Night Link",
+                "price": 7.0
+              }
             ]
           }
         ],
-        "information": "Off-peak time is 08:45–15:59 & 19:00 onwards."
+        "information": "Exact fare only."
       },
       "Student": {
         "groups": [
           {
             "name": "Singles",
             "fares": [
-              { "code": "single_off_peak", "label": "Single Off-Peak", "price": 3.2 },
-              { "code": "single_peak", "label": "Single Peak", "price": 3.7 },
-              { "code": "night_link", "label": "Night Link", "price": 5.5 }
+              {
+                "code": "single_peak",
+                "label": "Single Peak",
+                "price": 4.0,
+                "description": "Services that start at a peak time."
+              },
+              {
+                "code": "single_off_peak",
+                "label": "Single Off-Peak",
+                "price": 3.0,
+                "description": "Services that start from 08:45 to 15:59, or from 19:00."
+              },
+              {
+                "code": "within_swords",
+                "label": "Within Swords",
+                "price": 2.0
+              },
+              {
+                "code": "weekend",
+                "label": "Weekend",
+                "price": 3.8
+              },
+              {
+                "code": "night_link",
+                "label": "Night Link",
+                "price": 7.0
+              }
             ]
           }
         ],
-        "information": "Valid student ID must be shown if requested."
+        "information": "Student Travel Card (Student Leap Card) or ISIC Card accepted as student ID."
       },
       "Child": {
         "groups": [
           {
             "name": "Singles",
             "fares": [
-              { "code": "single_off_peak", "label": "Single Off-Peak", "price": 2.1 },
-              { "code": "single_peak", "label": "Single Peak", "price": 2.4 }
+              {
+                "code": "single_peak",
+                "label": "Single Peak",
+                "price": 3.0,
+                "description": "Services that start at a peak time."
+              },
+              {
+                "code": "single_off_peak",
+                "label": "Single Off-Peak",
+                "price": 3.0,
+                "description": "Services that start from 08:45 to 15:59, or from 19:00."
+              },
+              {
+                "code": "within_swords",
+                "label": "Within Swords",
+                "price": 2.0
+              },
+              {
+                "code": "weekend",
+                "label": "Weekend",
+                "price": 3.8
+              },
+              {
+                "code": "night_link",
+                "label": "Night Link",
+                "price": 7.0
+              }
             ]
           }
         ],
-        "information": "Child fares apply up to and including age 15."
+        "information": "Exact fare only."
       }
     },
     "Leap": {
@@ -59,37 +153,133 @@
           {
             "name": "Singles",
             "fares": [
-              { "code": "night_link", "label": "Night Link", "price": 6.5 },
-              { "code": "single_off_peak", "label": "Single Off-Peak", "price": 3.8 },
-              { "code": "single_peak", "label": "Single Peak", "price": 4.4 }
+              {
+                "code": "single_peak",
+                "label": "Single Peak",
+                "price": 4.5,
+                "description": "Services that start at a peak time."
+              },
+              {
+                "code": "single_off_peak",
+                "label": "Single Off-Peak",
+                "price": 3.8,
+                "description": "Services that start from 08:45 to 15:59, or from 19:00."
+              },
+              {
+                "code": "within_swords",
+                "label": "Within Swords",
+                "price": 1.5
+              },
+              {
+                "code": "weekend",
+                "label": "Weekend",
+                "price": 4.2
+              },
+              {
+                "code": "night_link",
+                "label": "Night Link",
+                "price": 6.5
+              }
+            ]
+          },
+          {
+            "name": "Multi-journey",
+            "fares": [
+              {
+                "code": "ten_journey",
+                "label": "Ten Journey",
+                "price": 40.0,
+                "description": "Valid for 30 days from purchase. Not valid on Night Link services."
+              }
             ]
           }
         ],
-        "information": "Tag on when boarding. Ensure card has sufficient balance."
+        "information": "Top up your Leap Card before boarding. One transaction permitted per card."
       },
       "Student": {
         "groups": [
           {
             "name": "Singles",
             "fares": [
-              { "code": "single_off_peak", "label": "Single Off-Peak", "price": 3.0 },
-              { "code": "single_peak", "label": "Single Peak", "price": 3.4 }
+              {
+                "code": "single_peak",
+                "label": "Single Peak",
+                "price": 3.5,
+                "description": "Services that start at a peak time."
+              },
+              {
+                "code": "single_off_peak",
+                "label": "Single Off-Peak",
+                "price": 2.8,
+                "description": "Services that start from 08:45 to 15:59, or from 19:00."
+              },
+              {
+                "code": "within_swords",
+                "label": "Within Swords",
+                "price": 1.5
+              },
+              {
+                "code": "weekend",
+                "label": "Weekend",
+                "price": 4.2
+              },
+              {
+                "code": "night_link",
+                "label": "Night Link",
+                "price": 6.5
+              }
+            ]
+          },
+          {
+            "name": "Multi-journey",
+            "fares": [
+              {
+                "code": "ten_journey",
+                "label": "Ten Journey",
+                "price": 30.0,
+                "description": "Valid for 30 days from purchase. Not valid on Night Link services."
+              }
             ]
           }
         ],
-        "information": "Approved student Leap card required."
+        "information": "Student Travel Card (Student Leap Card) required. Student fares cannot be loaded on to an adult Leap Card."
       },
       "Child": {
         "groups": [
           {
             "name": "Singles",
             "fares": [
-              { "code": "single_off_peak", "label": "Single Off-Peak", "price": 1.4 },
-              { "code": "single_peak", "label": "Single Peak", "price": 1.6 }
+              {
+                "code": "single_peak",
+                "label": "Single Peak",
+                "price": 2.5,
+                "description": "Services that start at a peak time."
+              },
+              {
+                "code": "single_off_peak",
+                "label": "Single Off-Peak",
+                "price": 2.5,
+                "description": "Services that start from 08:45 to 15:59, or from 19:00."
+              },
+              {
+                "code": "within_swords",
+                "label": "Within Swords",
+                "price": 1.5
+              },
+              {
+                "code": "weekend",
+                "label": "Weekend",
+                "price": 2.5
+              },
+              {
+                "code": "night_link",
+                "label": "Night Link",
+                "price": 6.5
+              }
             ]
           }
         ],
-        "information": "Child Leap card required."
+        "information": "Top up your Leap Card before boarding. One transaction permitted per card."
       }
     },
     "Taxsaver": {
@@ -98,12 +288,48 @@
           {
             "name": "Passes",
             "fares": [
-              { "code": "monthly", "label": "Monthly Pass", "price": 150.0, "description": "Unlimited travel for one calendar month." },
-              { "code": "annual", "label": "Annual Pass", "price": 1500.0, "description": "Unlimited travel for twelve months." }
+              {
+                "code": "monthly",
+                "label": "Monthly",
+                "price": 145.0
+              },
+              {
+                "code": "three_month",
+                "label": "Three Month",
+                "price": 415.0
+              },
+              {
+                "code": "annual",
+                "label": "Annual",
+                "price": 1495.0
+              }
+            ]
+          },
+          {
+            "name": "Flexi",
+            "fares": [
+              {
+                "code": "flexi_monthly",
+                "label": "1 Month Flexi",
+                "price": 110.0,
+                "description": "20 coupons."
+              },
+              {
+                "code": "flexi_three_month",
+                "label": "Three Month Flexi",
+                "price": 295.0,
+                "description": "60 coupons."
+              },
+              {
+                "code": "flexi_annual",
+                "label": "Annual Flexi",
+                "price": 845.0,
+                "description": "200 coupons."
+              }
             ]
           }
         ],
-        "information": "Issued through employer under the Taxsaver scheme. Non-transferable."
+        "information": "Prices are before tax savings. Order and pay before the 21st of the month."
       }
     }
   }
