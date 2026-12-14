@@ -44,6 +44,7 @@ function Parse-TimetableCsv {
       $times += [pscustomobject]@{
         route = $routeName
         time  = $timeVal
+        trip  = $i - 1
       }
     }
 
