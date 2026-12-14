@@ -111,7 +111,7 @@ struct ContentView: View {
     @StateObject private var locationPermission = LocationPermissionManager()
     @AppStorage("showFavouritesTab") private var showFavouritesTab: Bool = true
     @State private var liveNavPath: [BusStop] = []
-    @Environment(\.openFavouritesFromWidget) private var openFavouritesFromWidget: Bool
+    @EnvironmentObject private var router: AppRouter
     @State private var selectedTab: Int = 0 // 0=Live,1=Timetable,2=Favourites (if present),3=Information
 
     var body: some View {
@@ -160,9 +160,17 @@ struct ContentView: View {
         .tint(Color.brandPrimary)
         .environmentObject(favourites)
         .environmentObject(locationPermission)
-        .onChange(of: openFavouritesFromWidget) { _, flag in
-            guard flag else { return }
-            if showFavouritesTab && !favourites.favouriteStops.isEmpty { selectedTab = 2 }
+        .onChange(of: router.destination, initial: true) { _, destination in
+            switch destination {
+            case .favourites:
+                if showFavouritesTab && !favourites.favouriteStops.isEmpty { selectedTab = 2 }
+            case .stop(let stop):
+                selectedTab = 0
+                liveNavPath = [stop]
+            case nil:
+                return
+            }
+            router.destination = nil
         }
     }
 }
@@ -1257,4 +1265,5 @@ struct FavouriteStopsView: View {
 #Preview {
     ContentView()
         .environmentObject(FavouritesStore())
+        .environmentObject(AppRouter.shared)
 }
