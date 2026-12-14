@@ -9,7 +9,7 @@ struct InformationView: View {
                 }
                 Section(header: Text("Contact Swords Express")) {
                     Button(action: {
-                        if let url = URL(string: "mailto:feedback@swordsexpress.ie") {
+                        if let url = URL(string: "mailto:feedback@swordsexpress.com") {
                             UIApplication.shared.open(url)
                         }
                     }) {
@@ -64,12 +64,12 @@ private extension Bundle {
 struct DisclaimerView: View {
     private var paragraphs: [String] {
         [
-            "This unofficial Swords Express companion app was created by William O'Connor to provide quicker access to live bus information, routes and fares.",
-            "It is not endorsed by, affiliated with, or maintained by Swords Express, Bus Eire, or any related operating company.",
-            "All timetable, fares and operational data is sourced from publicly available information on the official Swords Express website or live service endpoints.",
-            "While reasonable care is taken to present accurate information, no guarantee is made about correctness, availability or real‑time accuracy. Always verify critical travel decisions with official sources.",
-            "By using this app you accept that the developer assumes no liability for missed services, incorrect data, indirect or consequential loss arising from its use.",
-            "Suggestions or issues? You can reach out via the contact options in the Information tab."
+            String(localized: "This unofficial Swords Express companion app was created by William O'Connor to provide quicker access to live bus information, routes and fares."),
+            String(localized: "It is not endorsed by, affiliated with, or maintained by Swords Express, Eirebus Ltd, or any related operating company."),
+            String(localized: "All timetable, fares and operational data is sourced from publicly available information on the official Swords Express website or live service endpoints."),
+            String(localized: "While reasonable care is taken to present accurate information, no guarantee is made about correctness, availability or real‑time accuracy. Always verify critical travel decisions with official sources."),
+            String(localized: "By using this app you accept that the developer assumes no liability for missed services, incorrect data, indirect or consequential loss arising from its use."),
+            String(localized: "Suggestions or issues? You can reach out via the contact options in the Information tab.")
         ]
     }
 
