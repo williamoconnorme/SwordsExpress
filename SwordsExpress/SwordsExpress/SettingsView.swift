@@ -5,7 +5,6 @@ import CoreLocation
 struct SettingsView: View {
     @Binding var showFavouritesTab: Bool
     @AppStorage("mapShowUserLocation") private var mapShowUserLocation: Bool = false
-    @AppStorage("mapShowDirectionsButton") private var mapShowDirectionsButton: Bool = true
     @AppStorage("allowLowPowerOverride") private var allowLowPowerOverride: Bool = false
     @StateObject private var locationPermission = LocationPermissionManager()
     @Environment(\.openURL) private var openURL
@@ -25,9 +24,8 @@ struct SettingsView: View {
             Section("Map") {
                 Toggle("Show My Location", isOn: $mapShowUserLocation)
                     .disabled(!hasLocationPermission)
-                Toggle("Show Directions Button", isOn: $mapShowDirectionsButton)
                 if !hasLocationPermission {
-                    Text("Enable location access in Settings to show your position on the map.")
+                    Text("Enable location access in Settings to show your position on the map and the walking distance to stops.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Button("Open Location Settings") {

@@ -8,16 +8,32 @@ final class AdaptiveLayoutUITests: XCTestCase {
     func testMainScreens() throws {
         continueAfterFailure = true
         let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)"] // The test finds elements by their English labels
         app.launch()
         sleep(4)
         capture("1-live")
 
-        let stop = app.descendants(matching: .any)["Stop: Ballintrane"].firstMatch
-        XCTAssertTrue(stop.waitForExistence(timeout: 5))
-        stop.tap()
-        XCTAssertTrue(app.buttons["Close stop details"].waitForExistence(timeout: 5), "Stop popup didn't open")
+        XCTAssertTrue(openAnyStop(in: app), "Stop panel didn't open")
         sleep(4)
         capture("2-stop")
+
+        // Only the bottom panel can be expanded; beside the map it already uses the full height
+        let closeButton = app.buttons["Close stop details"]
+        if app.buttons["Panel size"].exists {
+            let collapsedTop = closeButton.frame.minY
+            let title = app.staticTexts["to Swords"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            title.press(forDuration: 0.05, thenDragTo: title.withOffset(CGVector(dx: 0, dy: -150)))
+            sleep(1)
+            XCTAssertLessThan(closeButton.frame.minY, collapsedTop, "Dragging up didn't expand the panel")
+        }
+        capture("2b-stop-expanded")
+
+        app.buttons["Open stop timetable"].firstMatch.tap()
+        sleep(4)
+        capture("2c-stop-details")
+        app.swipeUp()
+        sleep(1)
+        capture("2d-stop-details-scrolled")
 
         app.buttons["Timetable"].firstMatch.tap()
         sleep(1)
@@ -35,6 +51,20 @@ final class AdaptiveLayoutUITests: XCTestCase {
         app.staticTexts["Fares"].firstMatch.tap()
         sleep(1)
         capture("7-fares")
+    }
+
+    /// Opens a stop from the map. Buses are live and can cover a stop, so this tries a few of them.
+    @MainActor
+    private func openAnyStop(in app: XCUIApplication) -> Bool {
+        for name in ["Ballintrane", "Airside Central", "Highfields"] {
+            let stop = app.descendants(matching: .any)["Stop: \(name)"].firstMatch
+            guard stop.waitForExistence(timeout: 5) else { continue }
+            stop.tap()
+            if app.buttons["Close stop details"].waitForExistence(timeout: 5) { return true }
+            let closeBus = app.buttons["Close bus details"]
+            if closeBus.exists { closeBus.tap() }
+        }
+        return false
     }
 
     /// Captures every screen: a foldable device's inner display isn't `XCUIScreen.main`.

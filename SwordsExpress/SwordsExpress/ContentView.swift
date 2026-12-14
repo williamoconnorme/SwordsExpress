@@ -99,325 +99,16 @@ private struct StopAnnotationsContent: MapContent {
     }
 }
 
-// MARK: - StopTimetableView (clean implementation)
-struct StopTimetableView: View {
-    let direction: RouteDirection
-    let stop: BusStop
-    // Timetable state
-    @State private var times: [TimetableEntry] = []
-    @State private var isLoadingTimetable = true
-    @State private var errorMessage: String? = nil
-    @State private var usedLocalTimetable = false
-    @State private var selectedServiceDay: ServiceDay = TimetableStore.serviceDay()
-
-    init(direction: RouteDirection, stop: BusStop) {
-        self.direction = direction
-        self.stop = stop
-    }
-
-    // Live (NextBus) integration
-    @State private var liveTimes: [String] = []                    // Raw HH:mm strings from API
-    @State private var isLoadingLive: Bool = true
-    @State private var liveRouteMatches: [String: String] = [:]    // live HH:mm -> route ID (inferred)
-    @State private var liveFetchError: String? = nil
-
-    // Relative interval updating
-    @State private var now: Date = Date()
-    @State private var lastRenderedMinute: Int = Calendar.current.component(.minute, from: Date())
-    private var minuteTimer = Timer.publish(every: 15, on: .main, in: .common).autoconnect()
-
-    // (Removed separate nextEntry section – live data + full timetable cover use case)
-
-    @EnvironmentObject private var favourites: FavouritesStore
-    private var isFavourite: Bool { favourites.isFavourite(stop) }
-
-    var body: some View {
-        List {
-            // Live (NextBus) Section
-            Section("Live Departures") {
-                if isLoadingLive {
-                    HStack(spacing: 8) {
-                        ProgressView()
-                        Text("Loading live departures…")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                } else if let liveFetchError {
-                    Text(liveFetchError).font(.footnote).foregroundStyle(.secondary)
-                } else if liveUpcoming().isEmpty {
-                    Text("No live times currently available")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                } else {
-                    // Convert slice to Array to satisfy ForEach and rely on Identifiable conformance of BusUpcomingTime
-                    ForEach(Array(liveUpcoming().prefix(8))) { item in
-                        HStack(spacing: 12) {
-                            Text(item.time)
-                                .font(.body.monospacedDigit())
-                            // Countdown moved immediately after the time
-                            Text("(\(item.intervalDescription))")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            Spacer()
-                            if let route = liveRouteMatches[item.time] {
-                                Text("Route \(route)")
-                                    .font(.caption.weight(.semibold))
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 3)
-                                    .background(Capsule().fill(Color.brandPrimary.opacity(0.18)))
-                                    .foregroundStyle(Color.brandPrimary)
-                            }
-                        }
-                        .padding(.vertical, 2)
-                        .accessibilityLabel("Live departure at \(item.time) \(item.intervalDescription)")
-                    }
-                }
-            }
-            Section {
-                if isLoadingTimetable {
-                    ProgressView()
-                } else if let error = errorMessage {
-                    Text(error).foregroundStyle(.secondary)
-                } else if times.isEmpty {
-                    Text("No times available.").foregroundStyle(.secondary)
-                } else {
-                    ForEach(times) { entry in
-                        HStack {
-                            Text(entry.time)
-                                .font(.body.monospacedDigit())
-                            Spacer()
-                            Text("Route \(entry.route)")
-                                .font(.caption.weight(.semibold))
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 3)
-                                .background(Capsule().fill(Color.brandPrimary.opacity(0.18)))
-                                .foregroundStyle(Color.brandPrimary)
-                        }
-                        .accessibilityLabel("Time \(entry.time), Route \(entry.route)")
-                    }
-                }
-            } header: {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("\(stop.name) Timetable")
-                        .font(.headline)
-                    HStack(spacing: 8) {
-                        Text(direction == .toCity ? "To City" : "To Swords")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.secondary)
-                        Spacer(minLength: 0)
-                    }
-                    Picker("Service Day", selection: $selectedServiceDay) {
-                        ForEach(ServiceDay.allCases) { day in
-                            Text(day.displayName)
-                                .tag(day)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                }
-                .padding(.vertical, 4)
-            }
-        }
-        .navigationTitle(stop.name)
-        .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                Button(action: { favourites.toggle(stop) }) {
-                    Image(systemName: isFavourite ? "heart.fill" : "heart")
-                        .symbolRenderingMode(.hierarchical)
-                        .foregroundStyle(isFavourite ? Color.red : Color.brandPrimary)
-                }
-                .accessibilityLabel(isFavourite ? "Remove favourite" : "Add favourite")
-            }
-        }
-        .task { await initialLoad() }
-        .onReceive(minuteTimer) { date in
-            let minute = Calendar.current.component(.minute, from: date)
-            if minute != lastRenderedMinute { lastRenderedMinute = minute; now = date }
-        }
-        .refreshable { await refreshAll() }
-        .onChange(of: selectedServiceDay) { _, newValue in
-            Task { await loadTimetable(for: newValue) }
-        }
-    }
-
-    private func loadTimetable(for serviceDay: ServiceDay? = nil) async {
-        await MainActor.run { isLoadingTimetable = true; errorMessage = nil }
-        do {
-            let service = serviceDay ?? selectedServiceDay
-            let local = TimetableStore.allEntries(for: stop, direction: direction, service: service)
-            if !local.isEmpty {
-                await MainActor.run {
-                    times = local
-                    isLoadingTimetable = false
-                    usedLocalTimetable = true
-                    inferRoutesForLiveTimes() // we can attempt matching immediately if live already loaded
-                }
-                return
-            }
-            // Only attempt remote fallback if user is viewing today's service day (others won't have an API distinction)
-            if service == TimetableStore.serviceDay() {
-                let directionString = direction == .toSwords ? "city_to_swords" : "swords_to_city"
-                let stopParam = stop.slug
-                let entries = try await fetchTimetable(direction: directionString, stop: stopParam)
-                await MainActor.run {
-                    times = entries
-                    isLoadingTimetable = false
-                    usedLocalTimetable = false
-                    inferRoutesForLiveTimes()
-                }
-            } else {
-                await MainActor.run {
-                    times = []
-                    isLoadingTimetable = false
-                    usedLocalTimetable = false
-                }
-            }
-        } catch {
-            await MainActor.run {
-                errorMessage = "No timetable available right now."
-                isLoadingTimetable = false
-            }
-        }
-    }
-
-    private func loadLiveTimes() async {
-        await MainActor.run { isLoadingLive = true; liveFetchError = nil }
-        let directionString = direction == .toSwords ? "city_to_swords" : "swords_to_city"
-        do {
-            let fetched = try await fetchNextBusTimes(direction: directionString, stop: stop.slug)
-            let sorted = fetched.sorted()
-            await MainActor.run {
-                liveTimes = sorted
-                isLoadingLive = false
-                inferRoutesForLiveTimes()
-            }
-        } catch {
-            await MainActor.run {
-                liveTimes = []
-                isLoadingLive = false
-                liveFetchError = "Failed to load live data"
-            }
-        }
-    }
-
-    private func inferRoutesForLiveTimes() {
-        // Always map live times against the ACTUAL service day (today), not the user-selected picker day.
-        guard !liveTimes.isEmpty else { return }
-        let actualService = TimetableStore.serviceDay(for: Date())
-        // Determine direction context consistently with other loaders
-        let direction: RouteDirection = StopsData.toCity.contains(stop) ? .toCity : .toSwords
-        let scheduleForMapping = TimetableStore.allEntries(for: stop, direction: direction, service: actualService)
-        guard !scheduleForMapping.isEmpty else { return }
-        // Build schedule index from actual-service entries
-        var byTime: [String: [String]] = [:]
-        for entry in scheduleForMapping { byTime[entry.time, default: []].append(entry.route) }
-        var mapping: [String: String] = [:]
-
-        func parse(_ t: String) -> (Int, Int)? {
-            let parts = t.split(separator: ":"); if parts.count == 2, let h = Int(parts[0]), let m = Int(parts[1]) { return (h, m) } else { return nil }
-        }
-
-        for live in liveTimes {
-            if let scheduledRoutes = byTime[live], let chosen = TimetableStore.preferredRoute(from: scheduledRoutes) {
-                mapping[live] = chosen
-                continue
-            }
-            // Fuzzy +/- 1 minute
-            if let (h, m) = parse(live) {
-                let candidates = [m - 1, m + 1].compactMap { mm -> String? in
-                    if mm < 0 || mm > 59 { return nil }
-                    return String(format: "%02d:%02d", h, mm)
-                }
-                for cand in candidates {
-                    if let scheduledRoutes = byTime[cand], let chosen = TimetableStore.preferredRoute(from: scheduledRoutes) {
-                        mapping[live] = chosen
-                        break
-                    }
-                }
-            }
-        }
-        // Only update if we found at least one mapping; retain previous mappings otherwise so they don't "disappear" when user switches days.
-        if !mapping.isEmpty { liveRouteMatches = mapping }
-    }
-
-    private func liveUpcoming() -> [BusUpcomingTime] {
-        BusTimeFormatter.upcomingTimes(from: liveTimes, now: now)
-    }
-
-    private func initialLoad() async {
-        let today = TimetableStore.serviceDay()
-        await withTaskGroup(of: Void.self) { group in
-            group.addTask { await loadTimetable(for: today) }
-            group.addTask { await loadLiveTimes() }
-        }
-    }
-
-    private func refreshAll() async {
-        await withTaskGroup(of: Void.self) { group in
-            let currentSelection = selectedServiceDay
-            group.addTask { await loadTimetable(for: currentSelection) }
-            group.addTask { await loadLiveTimes() }
-        }
-    }
-}
-
 // (fetchNextBusTimes moved to Networking.swift)
 
 // (FavouritesStore removed here; uses FavouritesStore.swift implementation)
 
 // (FavouriteStopsView moved below timetable-related views for clarity)
 
-// MARK: - NextBusTimesView
-struct NextBusTimesView: View {
-    let stopName: String
-    let times: [String]
-    @State private var now: Date = Date()
-    private var upcoming: [BusUpcomingTime] { BusTimeFormatter.upcomingTimes(from: times, now: now) }
-    // Sub-minute smoothing: tick every 15s, but only trigger UI when minute boundary changes
-    @State private var lastRenderedMinute: Int = Calendar.current.component(.minute, from: Date())
-    private var timer: Publishers.Autoconnect<Timer.TimerPublisher> {
-        Timer.publish(every: 15, on: .main, in: .common).autoconnect()
-    }
-    
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Next buses for \(stopName)")
-                .font(.headline)
-            if upcoming.isEmpty {
-                Text("No upcoming buses.")
-                    .foregroundStyle(.secondary)
-            } else {
-                ForEach(upcoming) { item in
-                    HStack {
-                        Text(item.time)
-                            .font(.title3)
-                        Text("(\(item.intervalDescription))")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.vertical, 2)
-                }
-            }
-        }
-        .padding()
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .onReceive(timer) { newDate in
-            let minute = Calendar.current.component(.minute, from: newDate)
-            if minute != lastRenderedMinute {
-                lastRenderedMinute = minute
-                now = newDate
-            }
-        }
-        .onAppear {
-            now = Date()
-            lastRenderedMinute = Calendar.current.component(.minute, from: now)
-        }
-    }
-}
-
 struct ContentView: View {
     @Environment(\.modelContext) private var modelContext
     @StateObject private var favourites = FavouritesStore()
+    @StateObject private var locationPermission = LocationPermissionManager()
     @AppStorage("showFavouritesTab") private var showFavouritesTab: Bool = true
     @State private var liveNavPath: [BusStop] = []
     @Environment(\.openFavouritesFromWidget) private var openFavouritesFromWidget: Bool
@@ -429,6 +120,7 @@ struct ContentView: View {
                 LiveView(onOpenTimetable: { stop in
                     liveNavPath.append(stop)
                 })
+                .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(for: BusStop.self) { stop in
                     let direction: RouteDirection = StopsData.toCity.contains(stop) ? .toCity : .toSwords
                     StopTimetableView(direction: direction, stop: stop)
@@ -467,307 +159,10 @@ struct ContentView: View {
         }
         .tint(Color.brandPrimary)
         .environmentObject(favourites)
+        .environmentObject(locationPermission)
         .onChange(of: openFavouritesFromWidget) { _, flag in
             guard flag else { return }
-            // Determine favourites tab index dynamically (depends on whether favourites tab is present)
-            if showFavouritesTab && !favourites.favouriteStops.isEmpty {
-                selectedTab =  showFavouritesTab && !favourites.favouriteStops.isEmpty ? 2 : 0
-            }
-        }
-    }
-}
-
-// MARK: - Stop Popup Modern Component
-private struct StopPopupView: View {
-    let stop: BusStop
-    let isFavourite: Bool
-    let isLoading: Bool
-    let times: [String]
-    let onToggleFavourite: () -> Void
-    let onClose: () -> Void
-    let onOpenTimetable: () -> Void
-    let onRequestDirections: () -> Void
-    @AppStorage("mapShowDirectionsButton") private var mapShowDirectionsButton: Bool = true
-
-    // Design tokens
-    private var cornerRadius: CGFloat { 18 }
-    private var separatorColor: Color { Color.primary.opacity(0.12) }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            header
-            Divider().opacity(0)
-            content
-        }
-        .padding(.vertical, 10)
-        .padding(.horizontal, 14)
-        .background(
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .fill(.ultraThinMaterial)
-                .shadow(color: .black.opacity(0.15), radius: 16, y: 8)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
-        )
-        .frame(maxWidth: 480)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Stop: \(stop.name)")
-        .animation(.spring(response: 0.4, dampingFraction: 0.85), value: isLoading)
-    }
-
-    private var header: some View {
-        HStack(alignment: .center, spacing: 12) {
-            ZStack {
-                Circle()
-                    .fill(Color.stopPink.opacity(0.15))
-                Image(systemName: "mappin.circle.fill")
-                    .symbolRenderingMode(.palette)
-                    .foregroundStyle(Color.stopPink, Color.white)
-            }
-            .frame(width: 40, height: 40)
-            .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Button(action: onOpenTimetable) {
-                        Text(stop.name)
-                            .font(.headline)
-                            .foregroundStyle(.primary)
-                            .lineLimit(2)
-                            .minimumScaleFactor(0.85)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Open timetable for \(stop.name)")
-                    favouriteButton
-                    if mapShowDirectionsButton {
-                        directionsButton
-                    }
-                }
-                Text("Live departures")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 4)
-            closeButton
-        }
-        .padding(.bottom, 4)
-    }
-
-    @State private var now: Date = Date()
-    private var upcoming: [BusUpcomingTime] { BusTimeFormatter.upcomingTimes(from: times, now: now) }
-    // Matched routes for each upcoming time (HH:mm -> routeID)
-    @State private var matchedRoutes: [String: String] = [:]
-    @State private var deviationMinutes: [String: Int] = [:] // HH:mm -> deviation (live - scheduled)
-    private let deviationThreshold = 3 // minutes for highlighting lateness/earliness
-    // Sub-minute smoothing: 15s ticks; re-render only on minute change
-    @State private var lastRenderedMinute: Int = Calendar.current.component(.minute, from: Date())
-    private var minuteTimer: Publishers.Autoconnect<Timer.TimerPublisher> {
-        Timer.publish(every: 15, on: .main, in: .common).autoconnect()
-    }
-
-    private var content: some View {
-        Group {
-            if isLoading {
-                HStack(spacing: 8) {
-                    ProgressView()
-                        .progressViewStyle(.circular)
-                    Text("Loading departures…")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, 2)
-            } else if upcoming.isEmpty {
-                Text("No upcoming buses found")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, 2)
-            } else {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(upcoming.prefix(5)) { item in
-                        HStack(spacing: 10) {
-                            Image(systemName: "clock")
-                                .font(.caption)
-                                .foregroundStyle(Color.stopPink)
-                            Text(item.time)
-                                .font(.subheadline.monospacedDigit())
-                                .foregroundStyle(.primary)
-                            // Countdown moved directly after time
-                            Text("(\(item.intervalDescription))")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                            if let route = matchedRoutes[item.time] {
-                                Text("Route \(route)")
-                                    .font(.footnote.weight(.semibold))
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(Capsule().fill(Color.brandPrimary.opacity(0.18)))
-                                    .foregroundStyle(Color.brandPrimary)
-                            }
-                            if let dev = deviationMinutes[item.time] {
-                                let absDev = abs(dev)
-                                if absDev >= deviationThreshold {
-                                    Text(dev > 0 ? "+\(absDev)m" : "-\(absDev)m")
-                                        .font(.footnote.monospacedDigit())
-                                        .padding(.horizontal, 4)
-                                        .padding(.vertical, 2)
-                                        .background(
-                                            RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                                .fill(dev > 0 ? Color.orange.opacity(0.2) : Color.green.opacity(0.2))
-                                        )
-                                }
-                            }
-                            Spacer()
-                        }
-                        .padding(.vertical, 4)
-                        .padding(.horizontal, 8)
-                        .background(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .fill(Color.primary.opacity(0.04))
-                        )
-                        .accessibilityLabel("Departure at \(item.time) \(item.intervalDescription)")
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityElement(children: .contain)
-                .padding(.top, 4)
-                legend
-            }
-        }
-        .transition(.opacity.combined(with: .scale(scale: 0.98)))
-        .onReceive(minuteTimer) { date in
-            let minute = Calendar.current.component(.minute, from: date)
-            if minute != lastRenderedMinute {
-                lastRenderedMinute = minute
-                now = date
-                Task { await matchRoutes() }
-            }
-        }
-        .onAppear {
-            now = Date()
-            lastRenderedMinute = Calendar.current.component(.minute, from: now)
-            Task { await matchRoutes() }
-        }
-    }
-
-    // (Interval logic unified via BusTimeFormatter)
-
-    private var favouriteButton: some View {
-        Button(action: onToggleFavourite) {
-            Image(systemName: isFavourite ? "heart.fill" : "heart")
-                .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(isFavourite ? Color.red : Color.secondary)
-                .frame(width: 28, height: 28)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(isFavourite ? "Remove favourite" : "Add favourite")
-        .accessibilityAddTraits(.isButton)
-    }
-
-    private var closeButton: some View {
-        Button(action: onClose) {
-            Image(systemName: "xmark")
-                .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(.secondary)
-                .padding(8)
-                .background(
-                    Circle()
-                        .fill(Color.primary.opacity(0.06))
-                )
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Close stop details")
-    }
-
-    private var directionsButton: some View {
-        Button(action: onRequestDirections) {
-            HStack(spacing: 6) {
-                Image(systemName: "figure.walk")
-                    .font(.caption.weight(.semibold))
-                Text("Walk")
-                    .font(.caption.weight(.semibold))
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(
-                Capsule()
-                    .fill(Color.brandPrimary.opacity(0.16))
-            )
-            .foregroundStyle(Color.brandPrimary)
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Get walking directions to \(stop.name)")
-        .accessibilityAddTraits(.isButton)
-    }
-}
-
-// MARK: - Timetable Cross-Matching
-private extension StopPopupView {
-    /// Attempt to map live upcoming HH:mm times to scheduled timetable route IDs.
-    /// Strategy: For each displayed time, find the timetable entry with exact same minute (or within +/-1 minute if exact absent) for current service day & direction.
-    func matchRoutes() async {
-        // Need direction context: infer by membership in StopsData arrays.
-        let direction: RouteDirection = StopsData.toCity.contains(stop) ? .toCity : .toSwords
-        let service = TimetableStore.serviceDay(for: Date())
-        let scheduled = TimetableStore.allEntries(for: stop, direction: direction, service: service)
-        guard !scheduled.isEmpty else { return }
-        var map: [String: String] = [:]
-        // Pre-index scheduled by time for O(1) lookups
-        var byTime: [String: [String]] = [:] // time -> [routeID]
-        for e in scheduled { byTime[e.time, default: []].append(e.route) }
-        func parse(_ t: String) -> (Int, Int)? {
-            let parts = t.split(separator: ":"); if parts.count == 2, let h = Int(parts[0]), let m = Int(parts[1]) { return (h, m) } else { return nil }
-        }
-        // Build neighbor lookup (±1 minute) for fuzzy matching
-        for upcomingTime in upcoming.prefix(5) {
-            guard map[upcomingTime.time] == nil else { continue }
-            if let routes = byTime[upcomingTime.time] { map[upcomingTime.time] = routes.first; continue }
-            // Fuzzy: +/- 1 minute
-            if let (h, m) = parse(upcomingTime.time) {
-                let candidates = [m - 1, m + 1].compactMap { mm -> String? in
-                    guard (0..<60).contains(mm) else { return nil }
-                    let hh = h + (mm == -1 ? -1 : (mm == 60 ? 1 : 0))
-                    if hh < 0 || hh > 23 { return nil }
-                    let adjM = (mm + 60) % 60
-                    return String(format: "%02d:%02d", hh, adjM)
-                }
-                for cand in candidates {
-                    if let routes = byTime[cand] { map[upcomingTime.time] = routes.first; break }
-                }
-            }
-        }
-        await MainActor.run { self.matchedRoutes = map }
-    }
-
-    @ViewBuilder var legend: some View {
-        if !matchedRoutes.isEmpty {
-            HStack(spacing: 12) {
-                if deviationMinutes.values.contains(where: { abs($0) >= deviationThreshold }) {
-                    HStack(spacing: 4) {
-                        RoundedRectangle(cornerRadius: 3).fill(Color.orange.opacity(0.35)).frame(width: 14, height: 14)
-                        Text("Late")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                    HStack(spacing: 4) {
-                        RoundedRectangle(cornerRadius: 3).fill(Color.green.opacity(0.35)).frame(width: 14, height: 14)
-                        Text("Early")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                Spacer()
-                Text("Route inferred from timetable")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.top, 6)
-            .transition(.opacity)
+            if showFavouritesTab && !favourites.favouriteStops.isEmpty { selectedTab = 2 }
         }
     }
 }
@@ -784,36 +179,33 @@ private struct BusPopupView: View {
         Timer.publish(every: 15, on: .main, in: .common).autoconnect()
     }
 
-    private var ageDescription: String {
-        guard let ts = bus.lastUpdated else { return "—" }
-        let interval = now.timeIntervalSince(ts)
-        if interval < 30 { return "just now" }
-        let minutes = Int(interval / 60)
-        if minutes < 1 { return "< 1 min" }
-        if minutes == 1 { return "1 min ago" }
-        if minutes < 60 { return "\(minutes) min ago" }
-        let hours = minutes / 60
-        if hours == 1 { return "1 hr ago" }
-        return "\(hours) hr ago" }
+    private var updatedText: LocalizedStringKey {
+        guard let ts = bus.lastUpdated else { return "Updated —" }
+        let seconds = now.timeIntervalSince(ts)
+        if seconds < 30 { return "Updated just now" }
+        if seconds < 60 { return "Updated less than 1 min ago" }
+        let minutes = Int(seconds / 60)
+        return minutes < 60 ? "Updated \(minutes) min ago" : "Updated \(minutes / 60) hr ago"
+    }
 
     // Expand compass codes to human-readable phrases
     private func expandedDirection(from code: String) -> String {
         let c = code.uppercased()
         switch c {
-        case "N": return "North"
-        case "S": return "South"
-        case "E": return "East"
-        case "W": return "West"
-        case "NE": return "North East"
-        case "NW": return "North West"
-        case "SE": return "South East"
-        case "SW": return "South West"
+        case "N": return String(localized: "North")
+        case "S": return String(localized: "South")
+        case "E": return String(localized: "East")
+        case "W": return String(localized: "West")
+        case "NE": return String(localized: "North East")
+        case "NW": return String(localized: "North West")
+        case "SE": return String(localized: "South East")
+        case "SW": return String(localized: "South West")
         default:
             // Simplify longer 3-letter forms to nearest major/intercardinal where possible
-            if c.contains("N") && c.contains("E") { return "North East" }
-            if c.contains("N") && c.contains("W") { return "North West" }
-            if c.contains("S") && c.contains("E") { return "South East" }
-            if c.contains("S") && c.contains("W") { return "South West" }
+            if c.contains("N") && c.contains("E") { return String(localized: "North East") }
+            if c.contains("N") && c.contains("W") { return String(localized: "North West") }
+            if c.contains("S") && c.contains("E") { return String(localized: "South East") }
+            if c.contains("S") && c.contains("W") { return String(localized: "South West") }
             return c
         }
     }
@@ -832,11 +224,11 @@ private struct BusPopupView: View {
         case (nil, nil):
             return nil
         case (let d?, nil):
-            return "Travelling \(d)"
+            return String(localized: "Travelling \(d)")
         case (nil, let s?):
-            return "Travelling at \(Int(round(s))) kmph"
+            return String(localized: "Travelling at \(Int(round(s))) kmph")
         case (let d?, let s?):
-            return "Travelling \(d) at \(Int(round(s))) kmph"
+            return String(localized: "Travelling \(d) at \(Int(round(s))) kmph")
         }
     }
 
@@ -859,16 +251,7 @@ private struct BusPopupView: View {
         }
         .padding(.vertical, 12)
         .padding(.horizontal, 16)
-        .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(.ultraThinMaterial)
-                .shadow(color: .black.opacity(0.15), radius: 16, y: 8)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
-        )
-        .frame(maxWidth: 480)
+        .mapPanelStyle()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Bus \(bus.id)")
         .onReceive(timer) { date in
@@ -911,7 +294,7 @@ private struct BusPopupView: View {
                             .foregroundStyle(Color.brandPrimary)
                     }
                 }
-                Text("Updated \(ageDescription)")
+                Text(updatedText)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -956,12 +339,7 @@ struct LiveView: View {
     @StateObject private var routeStore = RouteStore()
     @EnvironmentObject private var favourites: FavouritesStore
     @AppStorage("mapShowUserLocation") private var mapShowUserLocation: Bool = false
-    @StateObject private var locationPermission = LocationPermissionManager()
-    @State private var pendingDirectionsStop: BusStop? = nil
-    @State private var showLocationDeniedAlert = false
-    @State private var showDirectionsErrorAlert = false
-    @State private var directionsErrorMessage: String = ""
-    @State private var walkingRouteCoordinates: [CLLocationCoordinate2D] = []
+    @EnvironmentObject private var locationPermission: LocationPermissionManager
     @State private var isLowPowerModeEnabled: Bool = ProcessInfo.processInfo.isLowPowerModeEnabled
     @AppStorage("allowLowPowerOverride") private var allowLowPowerOverride: Bool = false
 
@@ -1001,25 +379,12 @@ struct LiveView: View {
     @State private var isSnapping = false
 
     @State private var selectedBusStop: BusStop? = nil
-    @State private var nextBusTimes: [String] = []
-    @State private var isLoadingNextBusTimes = false
     // Animated stop annotation state
     @State private var displayStops: [BusStop] = []
     @State private var disappearingStopIDs: Set<BusStop.ID> = []
 
     private var stopsForSelectedDirection: [BusStop] {
         direction == .toSwords ? StopsData.toSwords : StopsData.toCity
-    }
-    
-    // Helper to measure text width for menu width
-    private func widthForMenu(titles: [String]) -> CGFloat {
-        let font = UIFont.preferredFont(forTextStyle: .body)
-        let attributes: [NSAttributedString.Key: Any] = [.font: font]
-        let maxWidth = titles.map { (title: String) -> CGFloat in
-            return (title as NSString).size(withAttributes: attributes).width
-        }.max() ?? 0
-        // Add padding for menu chrome and disclosure indicator
-        return max(120, maxWidth + 44)
     }
     
     private var filteredRoutesForDirection: [Route] {
@@ -1042,11 +407,6 @@ struct LiveView: View {
         // Check whether the loaded route definition actually includes a direction with this id
         guard let def = routeStore.route(withID: routeID) else { return false }
         return def.directions.contains { $0.id == directionID }
-    }
-
-    private var routePickerWidth: CGFloat {
-        let titles = ["Routes"] + filteredRoutesForDirection.map { $0.name }
-        return widthForMenu(titles: titles)
     }
 
     private func loadSnappedPolyline() {
@@ -1185,72 +545,13 @@ struct LiveView: View {
         }
     }
 
-    private func loadNextBusTimes(for stop: BusStop) {
-        let directionString = direction == .toSwords ? "city_to_swords" : "swords_to_city"
-    let stopParam = stop.slug
-        isLoadingNextBusTimes = true
-        Task {
-            do {
-                let times = try await fetchNextBusTimes(direction: directionString, stop: stopParam)
-                await MainActor.run {
-                    self.nextBusTimes = times
-                    self.isLoadingNextBusTimes = false
-                }
-            } catch {
-                print("Failed to fetch next bus times: \(error)")
-                await MainActor.run {
-                    self.nextBusTimes = []
-                    self.isLoadingNextBusTimes = false
-                }
-            }
+    private func select(_ stop: BusStop) {
+        withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) {
+            selectedBusStop = stop
+            selectedBus = nil
+            isFollowingSelectedBus = false
         }
-    }
-
-    private func requestDirections(to stop: BusStop) {
-        switch locationPermission.authorizationStatus {
-        case .notDetermined:
-            pendingDirectionsStop = stop
-            locationPermission.requestWhenInUseAuthorization()
-        case .authorizedAlways, .authorizedWhenInUse:
-            pendingDirectionsStop = stop
-            if let current = locationPermission.lastLocation?.coordinate {
-                calculateWalkingRoute(to: stop, from: current)
-                pendingDirectionsStop = nil
-            } else {
-                locationPermission.requestLocation()
-            }
-        default:
-            showLocationDeniedAlert = true
-        }
-    }
-
-    private func calculateWalkingRoute(to stop: BusStop, from current: CLLocationCoordinate2D) {
-        let request = MKDirections.Request()
-        request.source = MKMapItem(location: CLLocation(latitude: current.latitude, longitude: current.longitude), address: nil)
-        request.destination = MKMapItem(location: CLLocation(latitude: stop.coordinate.latitude, longitude: stop.coordinate.longitude), address: nil)
-        request.transportType = .walking
-        let directions = MKDirections(request: request)
-        Task {
-            do {
-                let response = try await directions.calculate()
-                let coords = response.routes.first?.polyline.coordinates ?? []
-                await MainActor.run {
-                    if coords.isEmpty {
-                        self.walkingRouteCoordinates = []
-                        self.directionsErrorMessage = "No walking route found from your location to this stop."
-                        self.showDirectionsErrorAlert = true
-                    } else {
-                        self.walkingRouteCoordinates = coords
-                    }
-                }
-            } catch {
-                await MainActor.run {
-                    self.walkingRouteCoordinates = []
-                    self.directionsErrorMessage = "Unable to calculate walking directions right now."
-                    self.showDirectionsErrorAlert = true
-                }
-            }
-        }
+        centerMap(on: stop.coordinate)
     }
 
     private var mapInteraction: MapInteractionModes { [.all] }
@@ -1258,10 +559,6 @@ struct LiveView: View {
     private var mapView: some View {
         Map(position: $cameraPosition, interactionModes: mapInteraction) {
             RoutePolylineView(coordinates: snappedPolyline)
-            if walkingRouteCoordinates.count > 1 {
-                MapPolyline(coordinates: walkingRouteCoordinates)
-                    .stroke(Color.blue, lineWidth: 4)
-            }
 
             BusAnnotationsContent(
                 buses: displayBuses.isEmpty ? buses : displayBuses,
@@ -1280,22 +577,12 @@ struct LiveView: View {
             StopAnnotationsContent(
                 stops: displayStops,
                 selectedStop: selectedBusStop,
-                onTap: { stop in
-                    withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) {
-                        selectedBusStop = stop
-                        nextBusTimes = []
-                        selectedBus = nil
-                        isFollowingSelectedBus = false
-                    }
-                    walkingRouteCoordinates = []
-                    centerMap(on: stop.coordinate)
-                    loadNextBusTimes(for: stop)
-                },
+                onTap: select,
                 disappearingIDs: disappearingStopIDs
             )
 
             if mapShowUserLocation, let coordinate = locationPermission.lastLocation?.coordinate {
-                Annotation("My Location", coordinate: coordinate) {
+                Annotation(String(localized: "My Location"), coordinate: coordinate) {
                     ZStack {
                         Circle()
                             .fill(Color.blue.opacity(0.25))
@@ -1313,8 +600,7 @@ struct LiveView: View {
         .mapStyle(.standard(pointsOfInterest: .excludingAll))
         .simultaneousGesture(TapGesture().onEnded {
             if !isFollowingSelectedBus { selectedBus = nil }
-            selectedBusStop = nil
-            walkingRouteCoordinates = []
+            withAnimation { selectedBusStop = nil }
         })
         // Capture pinch zoom gestures to refine lastRegion span so follow never reverts to an older (wider) zoom.
         .simultaneousGesture(
@@ -1335,12 +621,12 @@ struct LiveView: View {
     }
 
     /// Shows a popup at its natural height, or scrolls it when there isn't room for all of it.
-    private func fittingPopup(@ViewBuilder content: () -> some View) -> some View {
+    private func fittingPopup(edge: Edge, @ViewBuilder content: () -> some View) -> some View {
         ViewThatFits(in: .vertical) {
             content()
             ScrollView { content() }
         }
-        .transition(.move(edge: .top).combined(with: .opacity))
+        .transition(.move(edge: edge).combined(with: .opacity))
     }
 
     private func showLowPowerBannerIfNeeded() {
@@ -1426,6 +712,9 @@ struct LiveView: View {
                         Text("To City").tag(RouteDirection.toCity)
                     }
                     .pickerStyle(.segmented)
+                    .controlSize(.large)
+                    .padding(4)
+                    .glassEffect(.regular, in: .capsule)
                     // Route Picker
                     Menu {
                         Picker("Route", selection: $selectedRoute) {
@@ -1437,22 +726,27 @@ struct LiveView: View {
                     } label: {
                         // Explicit label: the menu picker style wraps its own label when space is tight
                         HStack(spacing: 4) {
-                            Text(selectedRoute?.name ?? "Routes")
+                            Text(selectedRoute?.name ?? String(localized: "Routes"))
                             Image(systemName: "chevron.up.chevron.down")
                                 .imageScale(.small)
                         }
                         .lineLimit(1)
                         .fixedSize()
+                        .padding(.horizontal, 14)
+                        .frame(maxHeight: .infinity)
+                        .foregroundStyle(Color.primary)
+                        .contentShape(Capsule())
                     }
+                    .glassEffect(.regular.interactive(), in: .capsule)
                     .accessibilityLabel("Route")
-                    .accessibilityValue(selectedRoute?.name ?? "All routes")
-                    .frame(minWidth: routePickerWidth)
+                    .accessibilityValue(selectedRoute?.name ?? String(localized: "All routes"))
                 }
-                .padding(10)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+                .fixedSize(horizontal: false, vertical: true)
+
+                if layout.isPanelAtBottom { Spacer(minLength: 0) }
 
                 if let selected = selectedBus {
-                    fittingPopup {
+                    fittingPopup(edge: layout.isPanelAtBottom ? .bottom : .top) {
                         BusPopupView(
                             bus: selected,
                             onClose: {
@@ -1463,31 +757,25 @@ struct LiveView: View {
                 }
 
                 if let stop = selectedBusStop {
-                    fittingPopup {
-                        StopPopupView(
-                            stop: stop,
-                            isFavourite: favourites.isFavourite(stop),
-                            isLoading: isLoadingNextBusTimes,
-                            times: nextBusTimes,
-                            onToggleFavourite: { favourites.toggle(stop) },
-                            onClose: { withAnimation { selectedBusStop = nil }; walkingRouteCoordinates = [] },
-                            onOpenTimetable: {
-                                let target = stop
-                                withAnimation { selectedBusStop = nil }
-                                walkingRouteCoordinates = []
-                                onOpenTimetable(target)
-                            },
-                            onRequestDirections: {
-                                requestDirections(to: stop)
-                            }
-                        )
-                    }
+                    StopPanelView(
+                        stop: stop,
+                        direction: direction,
+                        isFavourite: favourites.isFavourite(stop),
+                        collapsedHeight: layout.isPanelAtBottom ? layout.panelArea.height * 0.55 : nil,
+                        onToggleFavourite: { favourites.toggle(stop) },
+                        onClose: { withAnimation { selectedBusStop = nil } },
+                        onOpenTimetable: {
+                            withAnimation { selectedBusStop = nil }
+                            onOpenTimetable(stop)
+                        }
+                    )
+                    .transition(.move(edge: layout.isPanelAtBottom ? .bottom : .top).combined(with: .opacity))
                 }
 
-                Spacer(minLength: 0)
+                if !layout.isPanelAtBottom { Spacer(minLength: 0) }
             }
             .frame(width: layout.panelWidth)
-            .padding(.top, 8)
+            .padding(.vertical, 8)
             .padding(.horizontal)
             .frame(
                 width: layout.panelArea.width,
@@ -1565,42 +853,6 @@ struct LiveView: View {
             } else {
                 showLowPowerBannerIfNeeded()
             }
-        }
-        .onChange(of: locationPermission.authorizationStatus) { _, status in
-            guard let pending = pendingDirectionsStop else { return }
-            switch status {
-            case .authorizedAlways, .authorizedWhenInUse:
-                if let current = locationPermission.lastLocation?.coordinate {
-                    calculateWalkingRoute(to: pending, from: current)
-                    pendingDirectionsStop = nil
-                } else {
-                    locationPermission.requestLocation()
-                }
-            case .denied, .restricted:
-                showLocationDeniedAlert = true
-                pendingDirectionsStop = nil
-            default:
-                break
-            }
-        }
-        .onChange(of: locationPermission.lastLocation) { _, newLocation in
-            let status = locationPermission.authorizationStatus
-            guard let pending = pendingDirectionsStop,
-                  let current = newLocation?.coordinate,
-                  status == .authorizedAlways || status == .authorizedWhenInUse
-            else { return }
-            calculateWalkingRoute(to: pending, from: current)
-            pendingDirectionsStop = nil
-        }
-        .alert("Location Access Needed", isPresented: $showLocationDeniedAlert) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("Enable location access in Settings to get walking directions from your current location.")
-        }
-        .alert("Directions Unavailable", isPresented: $showDirectionsErrorAlert) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(directionsErrorMessage)
         }
     }
 
@@ -1737,14 +989,6 @@ struct LiveView: View {
                 }
             }
         }
-    }
-}
-
-private extension MKPolyline {
-    var coordinates: [CLLocationCoordinate2D] {
-        var coords = [CLLocationCoordinate2D](repeating: .init(), count: pointCount)
-        getCoordinates(&coords, range: NSRange(location: 0, length: pointCount))
-        return coords
     }
 }
 
@@ -1933,9 +1177,9 @@ struct FavouriteStopsView: View {
 
     private func directionDescription(for stop: BusStop) -> String {
         var parts: [String] = []
-        if StopsData.toCity.contains(stop) { parts.append("To City") }
-        if StopsData.toSwords.contains(stop) { parts.append("To Swords") }
-        return parts.isEmpty ? "Unknown" : parts.joined(separator: " / ")
+        if StopsData.toCity.contains(stop) { parts.append(String(localized: "To City")) }
+        if StopsData.toSwords.contains(stop) { parts.append(String(localized: "To Swords")) }
+        return parts.isEmpty ? String(localized: "Unknown") : parts.joined(separator: " / ")
     }
 }
 

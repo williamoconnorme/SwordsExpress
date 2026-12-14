@@ -9,8 +9,10 @@ struct LiveMapLayout: Equatable {
     /// Area the controls may use, in the safe area's coordinate space. Never crosses an active fold.
     let panelArea: CGRect
     let panelWidth: CGFloat
-    /// Whether the panel sits beside the focused part of the map (`true`) or above it.
+    /// Whether the panel sits beside the focused part of the map (`true`) or above or below it.
     let isSideBySide: Bool
+    /// Whether details go at the bottom of the panel area, below the focused part of the map.
+    let isPanelAtBottom: Bool
     /// Where on the map a selected stop or bus should appear so the panel doesn't cover it.
     let focus: UnitPoint
 
@@ -34,6 +36,7 @@ struct LiveMapLayout: Equatable {
             isSideBySide = size.width > size.height
         }
         panelArea = area
+        isPanelAtBottom = !isSideBySide && fold == nil
         panelWidth = max(0, min(area.width - Self.margin * 2, isSideBySide ? 420 : 560))
 
         if isSideBySide, mapSize.width > 0 {
@@ -41,7 +44,7 @@ struct LiveMapLayout: Equatable {
             let clearEnd = safeArea.leading + size.width
             focus = UnitPoint(x: (clearStart + clearEnd) / 2 / mapSize.width, y: 0.5)
         } else {
-            focus = UnitPoint(x: 0.5, y: 0.78)
+            focus = UnitPoint(x: 0.5, y: isPanelAtBottom ? 0.3 : 0.78)
         }
     }
 
