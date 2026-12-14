@@ -208,7 +208,7 @@ struct StopTimetableView: View {
                     }
                     Picker("Service Day", selection: $selectedServiceDay) {
                         ForEach(ServiceDay.allCases) { day in
-                            Text(day.displayName.replacingOccurrences(of: "Monday–Friday", with: "Weekday"))
+                            Text(day.displayName)
                                 .tag(day)
                         }
                     }

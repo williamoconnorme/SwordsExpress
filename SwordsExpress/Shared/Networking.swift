@@ -1,6 +1,6 @@
 import Foundation
 
-func fetchNextBusTimes(direction: String, stop: String) async throws -> [String] {
+nonisolated func fetchNextBusTimes(direction: String, stop: String) async throws -> [String] {
     let urlString = "https://www.swordsexpress.com/api/nextBus/?direction=\(direction)&stop=\(stop)"
     guard let url = URL(string: urlString) else { throw URLError(.badURL) }
     print("[NextBus] Requesting times for stop='\(stop)' direction='\(direction)' URL=\(url.absoluteString)")
@@ -21,7 +21,7 @@ func fetchNextBusTimes(direction: String, stop: String) async throws -> [String]
     }
 }
 
-func fetchTimetable(direction: String, stop: String) async throws -> [TimetableEntry] {
+nonisolated func fetchTimetable(direction: String, stop: String) async throws -> [TimetableEntry] {
     let timetableURLString = "https://www.swordsexpress.com/api/timetable/?direction=\(direction)&stop=\(stop)"
 
     func parseTimetableData(_ data: Data) throws -> [TimetableEntry] {

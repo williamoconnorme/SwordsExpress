@@ -3,7 +3,7 @@ import MapKit
 import SwiftUI
 
 // MARK: - Core Models
-struct BusStop: Identifiable, Hashable {
+nonisolated struct BusStop: Identifiable, Hashable {
     let id: Int
     let name: String
     /// URL-safe identifier (predefined; do NOT derive from `name` at runtime to avoid mismatches)
@@ -14,18 +14,18 @@ struct BusStop: Identifiable, Hashable {
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
 }
 
-struct Route: Identifiable, Hashable {
+nonisolated struct Route: Identifiable, Hashable {
     let id: String
     let name: String
 }
 
-enum RouteDirection: String, CaseIterable, Identifiable {
+nonisolated enum RouteDirection: String, CaseIterable, Identifiable {
     case toSwords = "To Swords"
     case toCity = "To City"
     var id: String { rawValue }
 }
 
-struct Bus: Identifiable, Hashable, Equatable {
+nonisolated struct Bus: Identifiable, Hashable, Equatable {
     let id: String
     var coordinate: CLLocationCoordinate2D
     var bearing: Double
@@ -52,14 +52,16 @@ struct Bus: Identifiable, Hashable, Equatable {
     }
 }
 
-struct TimetableEntry: Identifiable, Hashable {
+nonisolated struct TimetableEntry: Identifiable, Hashable {
     let id = UUID()
     let time: String
     let route: String
+    /// Index of the trip within its direction and service day, shared by the stops of one bus.
+    var trip: Int? = nil
 }
 
 // MARK: - Static Stops Data
-enum StopsData {
+nonisolated enum StopsData {
     static let toCity: [BusStop] = [
         BusStop(id: 333,  name: "Abbeyvale",                slug: "abbeyvale",             coordinate: .init(latitude: 53.4596654, longitude: -6.2503624)),
         BusStop(id: 334,  name: "Swords Manor",             slug: "swords-manor",          coordinate: .init(latitude: 53.459984,  longitude: -6.245307)),
@@ -156,14 +158,14 @@ enum StopsData {
 // MARK: - Timetable Models & Loader
 
 /// The service day types present in the timetable JSON (source codes are WKD, SAT, SUN)
-enum ServiceDay: String, CaseIterable, Codable, Identifiable {
+nonisolated enum ServiceDay: String, CaseIterable, Codable, Identifiable {
     case weekday = "WKD"
     case saturday = "SAT"
     case sunday = "SUN"
     var id: String { rawValue }
-    var displayName: String {
+    var displayName: LocalizedStringKey {
         switch self {
-        case .weekday: return "Monday–Friday"
+        case .weekday: return "Weekday"
         case .saturday: return "Saturday"
         case .sunday: return "Sunday"
         }
@@ -171,7 +173,7 @@ enum ServiceDay: String, CaseIterable, Codable, Identifiable {
 }
 
 /// A single (stop, time) pair for a trip. `time` is kept as the original HH:mm string (24h) for simple display.
-struct TimetableStopTime: Identifiable, Hashable {
+nonisolated struct TimetableStopTime: Identifiable, Hashable {
     let id = UUID()
     let stop: BusStop
     /// Nil if the trip does not serve this stop (null in JSON)
@@ -179,7 +181,7 @@ struct TimetableStopTime: Identifiable, Hashable {
 }
 
 /// A scheduled trip across ordered stops in one direction.
-struct TimetableTrip: Identifiable, Hashable {
+nonisolated struct TimetableTrip: Identifiable, Hashable {
     let id: String
     let service: ServiceDay
     let routeID: String
@@ -188,6 +190,7 @@ struct TimetableTrip: Identifiable, Hashable {
 }
 
 /// Container for all timetable data loaded from `timetable.json` while enforcing BusStop slug consistency.
+@MainActor
 enum TimetableStore {
     /// Loaded, strongly typed trips. Call `load()` early (e.g. in an `@MainActor` init) before use.
     private(set) static var trips: [TimetableTrip] = []
@@ -265,7 +268,7 @@ enum TimetableStore {
     @discardableResult
     private static func decodeAggregatedFormat(data: Data) -> Bool {
         struct AggregatedRoot: Decodable {
-            struct StopTimes: Decodable { let route: String?; let time: String? }
+            struct StopTimes: Decodable { let route: String?; let time: String?; let trip: Int? }
             struct StopBlock: Decodable { let name: String?; let times: [StopTimes]? }
             struct Direction: Decodable {
                 let weekday: [String: StopBlock]? // stopSlug -> StopBlock
@@ -291,7 +294,7 @@ enum TimetableStore {
                     let entries = (block.times ?? [])
                         .compactMap { st -> TimetableEntry? in
                             guard let time = st.time, let route = st.route, !time.isEmpty else { return nil }
-                            return TimetableEntry(time: time, route: route)
+                            return TimetableEntry(time: time, route: route, trip: st.trip)
                         }
                         .sorted { timeStringCompare($0.time, $1.time) }
                     if !entries.isEmpty { stopEntries[slug] = entries }
@@ -428,13 +431,9 @@ enum TimetableStore {
 
     // MARK: - Query Helpers
 
-    /// Determine service day code for a given date (local Europe/Dublin calendar).
-    static func serviceDay(for date: Date = Date()) -> ServiceDay {
-        let cal = Calendar(identifier: .gregorian)
-        let weekday = cal.component(.weekday, from: date) // 1 = Sunday, 2 = Monday ... 7 = Saturday
-        if weekday == 1 { return .sunday }
-        if weekday == 7 { return .saturday }
-        return .weekday
+    /// Timetable in use at a given moment, allowing for buses that run past midnight and for public holidays.
+    nonisolated static func serviceDay(for date: Date = Date()) -> ServiceDay {
+        ServiceCalendar.service(on: ServiceCalendar.serviceDate(for: date))
     }
 
     /// All timetable entries (time + route) for a stop & direction for the provided service day.
@@ -460,37 +459,23 @@ enum TimetableStore {
         return sorted
     }
 
-    /// Upcoming timetable entries from now for a stop & direction.
-    static func upcomingEntries(for stop: BusStop, direction: RouteDirection, from date: Date = Date(), limit: Int = 5) -> [TimetableEntry] {
-        let service = serviceDay(for: date)
-        let all = allEntries(for: stop, direction: direction, service: service)
-        guard !all.isEmpty else { return [] }
-        let filtered = all.filter { isTime($0.time, onOrAfter: date) }
-        if filtered.isEmpty { return [] }
-        return Array(filtered.prefix(limit))
+    /// The stops of one bus, in the order it serves them.
+    static func stops(ofTrip trip: Int, direction: RouteDirection, service: ServiceDay) -> [TimetableStopTime] {
+        let stops = direction == .toCity ? StopsData.toCity : StopsData.toSwords
+        return stops.compactMap { stop in
+            allEntries(for: stop, direction: direction, service: service)
+                .first { $0.trip == trip }
+                .map { TimetableStopTime(stop: stop, time: $0.time) }
+        }
     }
 
     /// Convenience: ensure timetable loaded.
     private static func ensureLoaded() { if trips.isEmpty && aggregatedStopEntries.isEmpty { load() } }
 
-    /// Compare two HH:mm strings chronologically.
+    /// Compare two HH:mm strings within a service day, where times after midnight come last.
     private static func timeStringCompare(_ a: String, _ b: String) -> Bool {
-        guard let (ah, am) = parseHHMM(a), let (bh, bm) = parseHHMM(b) else { return a < b }
-        if ah == bh { return am < bm } else { return ah < bh }
-    }
-
-    private static func parseHHMM(_ s: String) -> (Int, Int)? {
-        let parts = s.split(separator: ":")
-        if parts.count == 2, let h = Int(parts[0]), let m = Int(parts[1]) { return (h, m) }
-        return nil
-    }
-
-    private static func isTime(_ time: String, onOrAfter date: Date) -> Bool {
-        guard let (h, m) = parseHHMM(time) else { return false }
-        let cal = Calendar(identifier: .gregorian)
-        var comps = cal.dateComponents([.year, .month, .day], from: date)
-        comps.hour = h; comps.minute = m; comps.second = 0
-        if let dt = cal.date(from: comps) { return dt >= date } else { return false }
+        guard let first = ServiceCalendar.minute(of: a), let second = ServiceCalendar.minute(of: b) else { return a < b }
+        return first < second
     }
 
     // MARK: - Caching
