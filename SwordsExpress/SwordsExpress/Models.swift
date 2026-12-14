@@ -222,6 +222,12 @@ enum TimetableStore {
         #endif
     }
 
+    /// Lowercase letters and digits only, without accents.
+    private static func matchKey(_ text: String) -> String {
+        text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en"))
+            .filter { $0.isLetter || $0.isNumber }
+    }
+
     // MARK: - Decoding (Aggregated Stop Format)
     /// Decode aggregated schema: { "toCity": { "weekday": { "stop-slug": { name:"...", times:[{route,time}] } ... }, "saturday": {...}, ... }, "toSwords": {...} }
     /// Returns true if successfully decoded and populated.
@@ -258,6 +264,15 @@ enum TimetableStore {
                         }
                         .sorted { timeStringCompare($0.time, $1.time) }
                     if !entries.isEmpty { stopEntries[slug] = entries }
+                }
+                // Generated keys can keep punctuation and accents that stop slugs don't have,
+                // e.g. "custom-house-quay-(jurys)", so match the remaining stops on a simplified slug or name.
+                let stops = direction == .toCity ? StopsData.toCity : StopsData.toSwords
+                for stop in stops where stopEntries[stop.slug] == nil {
+                    let targets: Set<String> = [matchKey(stop.slug), matchKey(stop.name)]
+                    if let key = stopsDict.keys.sorted().first(where: { targets.contains(matchKey($0)) }) {
+                        stopEntries[stop.slug] = stopEntries[key]
+                    }
                 }
                 if !stopEntries.isEmpty { dayMap[day] = stopEntries }
             }
