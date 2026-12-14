@@ -1055,12 +1055,14 @@ struct LiveView: View {
             return
         }
         let dirID = (direction == .toSwords) ? "toSwords" : "toCity"
-        isSnapping = !(isLowPowerModeEnabled && !allowLowPowerOverride)
+        let skipsSnapping = routeStore.followsRoads(routeID: route.id, directionID: dirID)
+            || (isLowPowerModeEnabled && !allowLowPowerOverride)
+        isSnapping = !skipsSnapping
         Task {
             let segments = routeStore.polylineCoordinates(for: route.id, directionID: dirID)
             let raw = segments.flatMap { $0 }
             do {
-                if isLowPowerModeEnabled && !allowLowPowerOverride {
+                if skipsSnapping {
                     await MainActor.run {
                         withAnimation(.easeInOut(duration: 0.35)) { snappedPolyline = raw }
                         isSnapping = false

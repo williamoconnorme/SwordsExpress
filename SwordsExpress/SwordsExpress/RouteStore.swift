@@ -22,6 +22,8 @@ struct ColorsDefinition: Decodable, Hashable {
 struct DirectionDefinition: Decodable, Identifiable, Hashable {
     let id: String // "toSwords" | "toCity"
     let name: String
+    /// Whether the polylines already trace the roads, rather than being waypoints to route between.
+    let followsRoads: Bool?
     let polylines: [[Coordinate]]
     let stops: [StopDefinition]?
 }
@@ -56,6 +58,11 @@ final class RouteStore: ObservableObject {
 
     func route(withID id: String) -> RouteDefinition? {
         routes.first { $0.id == id }
+    }
+
+    /// Whether the direction's polylines can be drawn as they are.
+    func followsRoads(routeID: String, directionID: String) -> Bool {
+        route(withID: routeID)?.directions.first { $0.id == directionID }?.followsRoads ?? false
     }
 
     func polylineCoordinates(for routeID: String, directionID: String) -> [[CLLocationCoordinate2D]] {
