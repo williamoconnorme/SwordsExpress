@@ -26,6 +26,7 @@ struct SwordsExpressApp: App {
                 .onOpenURL { AppRouter.shared.open($0) }
                 .task {
                     TimetableStore.load()
+                    await DepartureActivity.endFinished()
                 }
         }
         .modelContainer(sharedModelContainer)

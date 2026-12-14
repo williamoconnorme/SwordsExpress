@@ -28,6 +28,12 @@ final class AdaptiveLayoutUITests: XCTestCase {
         }
         capture("2b-stop-expanded")
 
+        app.buttons["Next departure"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Stops on This Trip"].waitForExistence(timeout: 5), "Trip didn't open")
+        capture("2t-trip")
+        app.buttons["Done"].firstMatch.tap()
+        sleep(1)
+
         app.buttons["Open stop timetable"].firstMatch.tap()
         sleep(4)
         capture("2c-stop-details")

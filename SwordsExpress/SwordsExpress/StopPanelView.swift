@@ -23,6 +23,8 @@ struct StopPanelView: View {
     @State private var reportedTimes: [String] = []
     @State private var isLoading = true
     @State private var isExpanded = false
+    @State private var walk: WalkEstimate?
+    @State private var selectedDeparture: Departure?
     @GestureState private var dragOffset: CGFloat = 0
 
     var body: some View {
@@ -42,6 +44,10 @@ struct StopPanelView: View {
         .animation(.spring(response: 0.3, dampingFraction: 0.85), value: dragOffset)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Details for \(stop.name)")
+        .sheet(item: $selectedDeparture) { departure in
+            TripView(stop: stop, departure: departure, walk: walk)
+        }
+        .onChange(of: stop) { walk = nil }
         .task(id: stop.id) {
             reportedTimes = []
             isLoading = true
@@ -60,6 +66,8 @@ struct StopPanelView: View {
             isLoading: isLoading,
             cardFill: Color.primary.opacity(0.06),
             limit: 8,
+            walk: walk,
+            onSelect: { selectedDeparture = $0 },
             onOpenTimetable: onOpenTimetable
         )
         .padding(.horizontal, 16)
@@ -89,7 +97,7 @@ struct StopPanelView: View {
                     Text(direction.toDestination)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                    WalkInfoLabel(stop: stop)
+                    WalkInfoLabel(stop: stop, estimate: $walk)
                         .id(stop.id)
                         .font(.subheadline)
                         .labelIconToTitleSpacing(6)

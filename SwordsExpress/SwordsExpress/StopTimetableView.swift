@@ -17,6 +17,8 @@ struct StopTimetableView: View {
     @State private var lookAroundScene: MKLookAroundScene?
     @State private var isShowingLookAround = false
     @State private var isTitleScrolledAway = false
+    @State private var walk: WalkEstimate?
+    @State private var selectedDeparture: Departure?
     @ScaledMetric(relativeTo: .subheadline) private var iconWidth: CGFloat = 20
 
     @EnvironmentObject private var favourites: FavouritesStore
@@ -37,7 +39,9 @@ struct StopTimetableView: View {
                     reportedTimes: reportedTimes,
                     isLoading: isLoadingReported,
                     cardFill: cardFill,
-                    limit: 6
+                    limit: 6,
+                    walk: walk,
+                    onSelect: { selectedDeparture = $0 }
                 )
                 timetable
             }
@@ -63,6 +67,9 @@ struct StopTimetableView: View {
                 .accessibilityLabel(isFavourite ? "Remove favourite" : "Add favourite")
             }
         }
+        .sheet(item: $selectedDeparture) { departure in
+            TripView(stop: stop, departure: departure, walk: walk)
+        }
         .lookAroundViewer(isPresented: $isShowingLookAround, initialScene: lookAroundScene)
         .task { await loadReportedTimes() }
         .task(id: selectedServiceDay) { await loadTimetable() }
@@ -81,7 +88,7 @@ struct StopTimetableView: View {
             Group {
                 Label(direction.towardsDestination, systemImage: direction.symbolName)
                     .foregroundStyle(.secondary)
-                WalkInfoLabel(stop: stop)
+                WalkInfoLabel(stop: stop, estimate: $walk)
             }
             .font(.subheadline)
             .labelReservedIconWidth(iconWidth)

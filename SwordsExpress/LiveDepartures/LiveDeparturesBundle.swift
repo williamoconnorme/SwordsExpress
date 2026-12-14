@@ -12,5 +12,6 @@ import SwiftUI
 struct LiveDeparturesBundle: WidgetBundle {
     var body: some Widget {
         LiveDepartures()
+        DepartureLiveActivity()
     }
 }

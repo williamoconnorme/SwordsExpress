@@ -36,8 +36,8 @@ struct WalkEstimate: Equatable {
 /// A line of text with the walking time and distance to a stop. Takes no space when they aren't available.
 struct WalkInfoLabel: View {
     let stop: BusStop
+    @Binding var estimate: WalkEstimate?
     @EnvironmentObject private var locationPermission: LocationPermissionManager
-    @State private var estimate: WalkEstimate?
 
     /// Changes when the user has moved far enough (roughly 200 m) for the estimate to need updating.
     private struct Trip: Equatable {

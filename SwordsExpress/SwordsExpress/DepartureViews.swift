@@ -22,6 +22,8 @@ struct DepartureBoardView: View {
     let cardFill: Color
     /// Most departures to list, including the next one.
     let limit: Int
+    let walk: WalkEstimate?
+    let onSelect: (Departure) -> Void
     var onOpenTimetable: (() -> Void)?
 
     var body: some View {
@@ -38,7 +40,11 @@ struct DepartureBoardView: View {
                     .padding(.horizontal, 6)
                 }
                 if let next = departures.first {
-                    NextDepartureCard(departure: next, fill: cardFill)
+                    Button { onSelect(next) } label: {
+                        NextDepartureCard(departure: next, walk: walk, fill: cardFill)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("Next departure")
                 } else {
                     emptyCard
                 }
@@ -61,7 +67,8 @@ struct DepartureBoardView: View {
                             VStack(spacing: 0) {
                                 ForEach(later) { departure in
                                     if departure.id != later.first?.id { Divider() }
-                                    DepartureRow(departure: departure)
+                                    Button { onSelect(departure) } label: { DepartureRow(departure: departure) }
+                                        .buttonStyle(.plain)
                                 }
                             }
                             .background(cardFill, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
@@ -92,6 +99,7 @@ struct DepartureBoardView: View {
 
 private struct NextDepartureCard: View {
     let departure: Departure
+    let walk: WalkEstimate?
     let fill: Color
 
     var body: some View {
@@ -115,6 +123,9 @@ private struct NextDepartureCard: View {
                     .font(.subheadline.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
+            LeaveAdvice(plan: LeavePlan(departure: departure, walk: walk))
+                .font(.subheadline.weight(.medium))
+                .labelIconToTitleSpacing(6)
         }
         .padding(16)
         .contentShape(Rectangle())
@@ -155,8 +166,13 @@ private struct DepartureRow: View {
             } else {
                 Text(departure.time).font(.body.weight(.semibold).monospacedDigit())
             }
+            Image(systemName: "chevron.right")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
         }
-        .padding(.horizontal, 16)
+        .padding(.leading, 16)
+        .padding(.trailing, 12)
         .padding(.vertical, 11)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
