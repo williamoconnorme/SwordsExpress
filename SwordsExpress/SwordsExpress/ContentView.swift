@@ -342,6 +342,12 @@ struct LiveView: View {
     @EnvironmentObject private var locationPermission: LocationPermissionManager
     @State private var isLowPowerModeEnabled: Bool = ProcessInfo.processInfo.isLowPowerModeEnabled
     @AppStorage("allowLowPowerOverride") private var allowLowPowerOverride: Bool = false
+    @AppStorage("openNearestStop") private var openNearestStop: Bool = true
+    /// Whether the stop nearest the user should open as soon as their location is known.
+    @State private var isAwaitingLocation = false
+    @State private var hasOpenedNearestStop = false
+    @State private var isShowingLocationOff = false
+    @Environment(\.openURL) private var openURL
 
     private let lowPowerModePublisher = NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)
 
@@ -554,6 +560,58 @@ struct LiveView: View {
         centerMap(on: stop.coordinate)
     }
 
+    private func nearestStop(to location: CLLocation) -> (stop: BusStop, meters: CLLocationDistance)? {
+        stopsForSelectedDirection
+            .map { ($0, location.distance(from: CLLocation(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude))) }
+            .min { $0.1 < $1.1 }
+    }
+
+    private func showNearestStop() {
+        switch locationPermission.authorizationStatus {
+        case .notDetermined:
+            isAwaitingLocation = true
+            locationPermission.requestWhenInUseAuthorization()
+        case .authorizedAlways, .authorizedWhenInUse:
+            if let location = locationPermission.lastLocation, let nearest = nearestStop(to: location) {
+                select(nearest.stop)
+            } else {
+                isAwaitingLocation = true
+                locationPermission.requestLocation()
+            }
+        default:
+            isShowingLocationOff = true
+        }
+    }
+
+    private func locationChanged(to location: CLLocation?) {
+        guard let location, let nearest = nearestStop(to: location) else { return }
+        if isAwaitingLocation {
+            isAwaitingLocation = false
+            select(nearest.stop)
+        } else if !hasOpenedNearestStop, openNearestStop, nearest.meters < 3_000,
+                  selectedBusStop == nil, selectedBus == nil, selectedRoute == nil {
+            select(nearest.stop)
+        }
+        // Only the first location counts as opening the app
+        hasOpenedNearestStop = true
+    }
+
+    private var nearestStopButton: some View {
+        HStack {
+            if mapLayout.isPanelAtBottom { Spacer() }
+            Button(action: showNearestStop) {
+                Image(systemName: "location.fill")
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(Color.primary)
+                    .frame(width: 48, height: 48)
+                    .contentShape(Circle())
+            }
+            .glassEffect(.regular.interactive(), in: .circle)
+            .accessibilityLabel("Nearest Stop")
+            if !mapLayout.isPanelAtBottom { Spacer() }
+        }
+    }
+
     private var mapInteraction: MapInteractionModes { [.all] }
 
     private var mapView: some View {
@@ -745,6 +803,8 @@ struct LiveView: View {
 
                 if layout.isPanelAtBottom { Spacer(minLength: 0) }
 
+                if selectedBus == nil && selectedBusStop == nil { nearestStopButton }
+
                 if let selected = selectedBus {
                     fittingPopup(edge: layout.isPanelAtBottom ? .bottom : .top) {
                         BusPopupView(
@@ -835,6 +895,15 @@ struct LiveView: View {
                 if Task.isCancelled { break }
                 await fetchBuses()
             }
+        }
+        .onChange(of: locationPermission.lastLocation, initial: true) { _, location in locationChanged(to: location) }
+        .alert("Location Is Off", isPresented: $isShowingLocationOff) {
+            Button("Open Settings") {
+                if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Enable location access in Settings to show your position on the map and the walking distance to stops.")
         }
         .onReceive(lowPowerModePublisher) { _ in
             let enabled = ProcessInfo.processInfo.isLowPowerModeEnabled

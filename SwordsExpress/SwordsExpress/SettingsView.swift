@@ -5,6 +5,7 @@ import CoreLocation
 struct SettingsView: View {
     @Binding var showFavouritesTab: Bool
     @AppStorage("mapShowUserLocation") private var mapShowUserLocation: Bool = false
+    @AppStorage("openNearestStop") private var openNearestStop: Bool = true
     @AppStorage("allowLowPowerOverride") private var allowLowPowerOverride: Bool = false
     @StateObject private var locationPermission = LocationPermissionManager()
     @Environment(\.openURL) private var openURL
@@ -23,6 +24,8 @@ struct SettingsView: View {
             Toggle("Show Favourites Tab", isOn: $showFavouritesTab)
             Section("Map") {
                 Toggle("Show My Location", isOn: $mapShowUserLocation)
+                    .disabled(!hasLocationPermission)
+                Toggle("Open Nearest Stop at Launch", isOn: $openNearestStop)
                     .disabled(!hasLocationPermission)
                 if !hasLocationPermission {
                     Text("Enable location access in Settings to show your position on the map and the walking distance to stops.")

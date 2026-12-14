@@ -8,7 +8,7 @@ final class AdaptiveLayoutUITests: XCTestCase {
     func testMainScreens() throws {
         continueAfterFailure = true
         let app = XCUIApplication()
-        app.launchArguments = ["-AppleLanguages", "(en)"] // The test finds elements by their English labels
+        app.launchArguments = ["-openNearestStop", "NO", "-AppleLanguages", "(en)"] // The test finds elements by their English labels
         app.launch()
         sleep(4)
         capture("1-live")
